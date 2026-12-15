@@ -108,7 +108,7 @@ function RotateProgress({ running, resetKey }: { running: boolean; resetKey: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, resetKey]);
 
-  const fillStyle = useAnimatedStyle(() => ({ width: `${progress.value * 100}%` }));
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: progress.value }] }));
 
   return (
     <View style={styles.rotateTrack}>
@@ -510,7 +510,13 @@ const styles = StyleSheet.create({
   tabActive: { backgroundColor: 'rgba(0,255,65,0.08)' },
   tabText: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.5 },
   rotateTrack: { height: 1, backgroundColor: 'rgba(0,255,65,0.08)' },
-  rotateFill: { height: '100%', backgroundColor: COLORS.green, opacity: 0.6 },
+  rotateFill: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: COLORS.green,
+    opacity: 0.6,
+    transformOrigin: 'left',
+  },
 
   // Body: 애니메이션 무대(좌) + 요약(우)
   body: { flex: 1, flexDirection: 'row', padding: SPACING.xs, gap: SPACING.xs },

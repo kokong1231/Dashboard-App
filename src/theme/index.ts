@@ -8,14 +8,16 @@ export const COLORS = {
   greenDim: '#00aa2b',
   greenFaint: '#003b0e',
   greenGlow: 'rgba(0, 255, 65, 0.15)',
-  borderDim: 'rgba(0, 255, 65, 0.25)',
-  border: 'rgba(0, 255, 65, 0.5)',
+  borderDim: 'rgba(0, 255, 65, 0.18)',
+  border: 'rgba(0, 255, 65, 0.32)',
   borderBright: 'rgba(0, 255, 65, 0.8)',
   amber: '#ffb000',
   amberDim: '#cc8800',
   red: '#ff3333',
   cyan: '#00ffff',
   white: '#ccffcc',
+  glyph: '#d8ffe4',
+  panel: 'rgba(0, 5, 2, 0.92)',
   scanline: 'rgba(0, 0, 0, 0.15)',
 };
 

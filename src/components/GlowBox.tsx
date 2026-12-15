@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { COLORS, FONTS, GLOW_DIM, SPACING } from '@/theme';
+import { COLORS, FONTS, SPACING } from '@/theme';
 
 interface GlowBoxProps {
   children: React.ReactNode;
@@ -40,6 +40,11 @@ export default function GlowBox({
       <View style={[styles.content, noPadding && styles.noPadding, contentStyle]}>
         {children}
       </View>
+      {/* HUD 코너 브래킷 — 그림자(elevation) 대신 정적인 선으로 발광감을 낸다 */}
+      <View style={[styles.corner, styles.cornerTL]} pointerEvents="none" />
+      <View style={[styles.corner, styles.cornerTR]} pointerEvents="none" />
+      <View style={[styles.corner, styles.cornerBL]} pointerEvents="none" />
+      <View style={[styles.corner, styles.cornerBR]} pointerEvents="none" />
     </View>
   );
 }
@@ -48,9 +53,18 @@ const styles = StyleSheet.create({
   container: {
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: 'rgba(0,0,0,0.92)',
-    ...GLOW_DIM,
+    backgroundColor: COLORS.panel,
   },
+  corner: {
+    position: 'absolute',
+    width: 9,
+    height: 9,
+    borderColor: COLORS.green,
+  },
+  cornerTL: { top: -1, left: -1, borderTopWidth: 1, borderLeftWidth: 1 },
+  cornerTR: { top: -1, right: -1, borderTopWidth: 1, borderRightWidth: 1 },
+  cornerBL: { bottom: -1, left: -1, borderBottomWidth: 1, borderLeftWidth: 1 },
+  cornerBR: { bottom: -1, right: -1, borderBottomWidth: 1, borderRightWidth: 1 },
   containerDim: {
     borderColor: COLORS.borderDim,
   },
@@ -71,6 +85,9 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     fontWeight: '700',
     flex: 1,
+    textShadowColor: 'rgba(0, 255, 65, 0.55)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 6,
   },
   titleRight: {
     fontFamily: FONTS.mono,

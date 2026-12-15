@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useBatteryLevel, usePowerState } from 'react-native-device-info';
 import { useClock } from '@/hooks/useClock';
+import { useDecodeText } from '@/hooks/useDecodeText';
 import BlinkCursor from './BlinkCursor';
 import { COLORS, FONTS, SPACING } from '@/theme';
 
@@ -33,15 +34,27 @@ function BatteryIndicator() {
   );
 }
 
-export default function HeaderBar() {
+// 초 단위 리렌더를 시계 텍스트에만 한정
+function Clock() {
   const { timeString, dateString, dayString } = useClock();
+  return (
+    <>
+      <Text style={styles.datetime}>{dayString} {dateString}</Text>
+      <Text style={styles.timeSep}>  </Text>
+      <Text style={styles.time}>{timeString}</Text>
+    </>
+  );
+}
+
+function HeaderBar() {
+  const title = useDecodeText('OHS_DASHBOARD', 1100, 500);
 
   return (
     <View style={styles.container}>
       {/* Left: title */}
       <View style={styles.section}>
         <Text style={styles.prefix}>&gt;&gt; </Text>
-        <Text style={styles.title}>OHS_DASHBOARD</Text>
+        <Text style={styles.title}>{title}</Text>
         <Text style={styles.version}> v1.0</Text>
       </View>
 
@@ -49,14 +62,14 @@ export default function HeaderBar() {
       <View style={styles.sectionRight}>
         <BatteryIndicator />
         <View style={styles.separator} />
-        <Text style={styles.datetime}>{dayString} {dateString}</Text>
-        <Text style={styles.timeSep}>  </Text>
-        <Text style={styles.time}>{timeString}</Text>
+        <Clock />
         <BlinkCursor char="_" size={FONTS.sizes.sm} />
       </View>
     </View>
   );
 }
+
+export default React.memo(HeaderBar);
 
 const styles = StyleSheet.create({
   container: {
@@ -66,7 +79,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
     paddingHorizontal: SPACING.md,
-    backgroundColor: 'rgba(0, 255, 65, 0.03)',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
   section: {
     flex: 1,
@@ -89,7 +102,10 @@ const styles = StyleSheet.create({
     fontSize: FONTS.sizes.md,
     color: COLORS.greenBright,
     fontWeight: '700',
-    letterSpacing: 2,
+    letterSpacing: 3,
+    textShadowColor: 'rgba(0, 255, 65, 0.7)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
   },
   version: {
     fontFamily: FONTS.mono,
@@ -111,8 +127,11 @@ const styles = StyleSheet.create({
   time: {
     fontFamily: FONTS.mono,
     fontSize: FONTS.sizes.sm,
-    color: COLORS.green,
+    color: COLORS.glyph,
     letterSpacing: 2,
+    textShadowColor: 'rgba(0, 255, 65, 0.7)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 6,
   },
   battery: {
     flexDirection: 'row',

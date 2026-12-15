@@ -28,13 +28,28 @@ interface Props {
   solid: boolean;
 }
 
+// 타이머 리렌더를 각 텍스트 한 줄로 한정
+function Spinner() {
+  const [tick, setTick] = useState(0);
+  useInterval(() => setTick(t => t + 1), 120);
+  return <Text style={styles.spinner}>{`${SPINNER[tick % SPINNER.length]} TECH::BRIEF`}</Text>;
+}
+
+const elapsedSec = (startedAt: number | null) =>
+  startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
+
+function Elapsed({ startedAt }: { startedAt: number | null }) {
+  const [elapsed, setElapsed] = useState(() => elapsedSec(startedAt));
+  useInterval(() => setElapsed(elapsedSec(startedAt)), 1000);
+  const mm = String(Math.floor(elapsed / 60)).padStart(2, '0');
+  const ss = String(elapsed % 60).padStart(2, '0');
+  return <Text style={styles.elapsed}>{`T+${mm}:${ss}`}</Text>;
+}
+
 export default function BriefLoadingOverlay({ phase, startedAt, solid }: Props) {
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [tick, setTick] = useState(0);
   const scan = useSharedValue(0);
   const sweep = useSharedValue(0);
-
-  useInterval(() => setTick(t => t + 1), 120);
 
   useEffect(() => {
     scan.value = withRepeat(withTiming(1, { duration: 1800, easing: Easing.linear }), -1, false);
@@ -59,10 +74,6 @@ export default function BriefLoadingOverlay({ phase, startedAt, solid }: Props) 
   }));
 
   const stepIdx = STEPS.findIndex(s => s.phase === phase);
-  const elapsed = startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
-  const elapsedStr = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(
-    elapsed % 60,
-  ).padStart(2, '0')}`;
 
   return (
     <View
@@ -73,7 +84,7 @@ export default function BriefLoadingOverlay({ phase, startedAt, solid }: Props) 
       <Animated.View style={[styles.scanLine, scanStyle]} pointerEvents="none" />
 
       <View style={styles.center}>
-        <Text style={styles.spinner}>{`${SPINNER[tick % SPINNER.length]} TECH::BRIEF`}</Text>
+        <Spinner />
         <PulseText style={styles.title} duration={700}>
           {`> ${STEPS[Math.max(0, stepIdx)].detail}...`}
         </PulseText>
@@ -97,7 +108,7 @@ export default function BriefLoadingOverlay({ phase, startedAt, solid }: Props) 
           <Animated.View style={[styles.sweep, { width: trackW * BAR_W }, sweepStyle]} />
         </View>
 
-        <Text style={styles.elapsed}>{`T+${elapsedStr}`}</Text>
+        <Elapsed startedAt={startedAt} />
       </View>
     </View>
   );
@@ -114,10 +125,6 @@ const styles = StyleSheet.create({
     height: 2,
     backgroundColor: COLORS.green,
     opacity: 0.35,
-    shadowColor: COLORS.green,
-    shadowOpacity: 0.9,
-    shadowRadius: 6,
-    elevation: 4,
   },
   center: { flex: 1, justifyContent: 'center', paddingHorizontal: SPACING.md, gap: 8 },
   spinner: {

@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Platform, StatusBar, StyleSheet, View } from 'react-native';
+import { StatusBar, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInUp, SlideInLeft, SlideInRight } from 'react-native-reanimated';
 import { useWeatherStore } from '@/store/useWeatherStore';
 import { useNewsStore } from '@/store/useNewsStore';
@@ -9,7 +9,12 @@ import { useClaudeStore } from '@/store/useClaudeStore';
 import { useTechBriefStore } from '@/store/useTechBriefStore';
 import MatrixBackground from '@/components/MatrixBackground';
 import HeaderBar from '@/components/HeaderBar';
+import ScanBeam from '@/components/ScanBeam';
+import GlitchView from '@/components/GlitchView';
+import DigitalReveal from '@/components/DigitalReveal';
 import WeatherWidget from '@/components/WeatherWidget';
+import YouTubeMusicWidget from '@/components/YouTubeMusicWidget';
+import SwipeTabsPanel, { SwipeTab } from '@/components/SwipeTabsPanel';
 import CalendarWidget from '@/components/CalendarWidget';
 import NotionWidget from '@/components/NotionWidget';
 import TechBriefWidget from '@/components/TechBriefWidget';
@@ -19,6 +24,18 @@ import GitPushToast from '@/components/GitPushToast';
 import { COLORS, SPACING } from '@/theme';
 import { useInterval } from '@/hooks/useInterval';
 import { useHourlyBrief } from '@/hooks/useHourlyBrief';
+
+// 좌측 상단 패널: 날씨 ↔ YouTube Music 스와이프 탭
+const LEFT_TOP_TABS: SwipeTab[] = [
+  { key: 'weather', label: 'WEATHER', render: () => <WeatherWidget /> },
+  {
+    key: 'ytmusic',
+    label: 'YT_MUSIC',
+    render: () => <YouTubeMusicWidget />,
+    lazy: true,
+    capturesHorizontalGestures: true,
+  },
+];
 
 export default function DashboardScreen() {
   const fetchWeather = useWeatherStore(s => s.fetch);
@@ -69,13 +86,10 @@ export default function DashboardScreen() {
         barStyle="light-content"
       />
 
-      {/* Scanline overlay */}
-      <View style={styles.scanlines} pointerEvents="none" />
-
       <Animated.View entering={FadeIn.duration(800)} style={styles.content}>
         {/* Header with Matrix rain clipped to header area only */}
         <View style={styles.headerWrapper}>
-          <MatrixBackground containerHeight={48} />
+          <MatrixBackground containerHeight={42} streams={30} opacity={0.7} />
           <HeaderBar />
         </View>
 
@@ -83,42 +97,44 @@ export default function DashboardScreen() {
           {/* Left: Weather + Calendar */}
           <Animated.View entering={SlideInLeft.duration(600).delay(200)} style={styles.colLeft}>
             <View style={styles.leftStack}>
-              <View style={styles.weatherArea}>
-                <WeatherWidget />
-              </View>
-              <View style={styles.calendarArea}>
+              <GlitchView style={styles.weatherArea} seed={1}>
+                <SwipeTabsPanel tabs={LEFT_TOP_TABS} />
+              </GlitchView>
+              <GlitchView style={styles.calendarArea} seed={2}>
                 <CalendarWidget />
-              </View>
+              </GlitchView>
             </View>
           </Animated.View>
 
           {/* Center: Notion (top) + Tech Brief (bottom) */}
           <Animated.View entering={FadeInUp.duration(600).delay(400)} style={styles.colCenter}>
             <View style={styles.centerStack}>
-              <View style={styles.notionArea}>
+              <GlitchView style={styles.notionArea} seed={3}>
                 <NotionWidget />
-              </View>
-              <View style={styles.briefArea}>
+              </GlitchView>
+              <GlitchView style={styles.briefArea} seed={4}>
                 <TechBriefWidget />
-              </View>
+              </GlitchView>
             </View>
           </Animated.View>
 
           {/* Right: News + SysMonitor */}
           <Animated.View entering={SlideInRight.duration(600).delay(200)} style={styles.colRight}>
             <View style={styles.rightStack}>
-              <View style={styles.newsArea}>
+              <GlitchView style={styles.newsArea} seed={5}>
                 <NewsWidget />
-              </View>
-              <View style={styles.sysArea}>
+              </GlitchView>
+              <GlitchView style={styles.sysArea} seed={6}>
                 <SysMonitorWidget />
-              </View>
+              </GlitchView>
             </View>
           </Animated.View>
         </View>
       </Animated.View>
 
+      <ScanBeam />
       <GitPushToast />
+      <DigitalReveal />
     </View>
   );
 }
@@ -127,11 +143,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.background,
-  },
-  scanlines: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'transparent',
-    opacity: 0.04,
   },
   content: {
     flex: 1,
@@ -144,7 +155,7 @@ const styles = StyleSheet.create({
   },
   headerWrapper: {
     overflow: 'hidden',
-    backgroundColor: 'rgba(0, 255, 65, 0.03)',
+    backgroundColor: COLORS.background,
   },
   colLeft: { flex: 22 },
   colCenter: { flex: 38 },

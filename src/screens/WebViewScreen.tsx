@@ -11,6 +11,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@/navigation/RootNavigator';
 import { COLORS, FONTS, SPACING } from '@/theme';
 import BlinkCursor from '@/components/BlinkCursor';
+import DigitalReveal from '@/components/DigitalReveal';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WebView'>;
 
@@ -84,6 +85,7 @@ export default function WebViewScreen({ route, navigation }: Props) {
         allowsBackForwardNavigationGestures
         mixedContentMode="always"
       />
+      <DigitalReveal />
     </View>
   );
 }

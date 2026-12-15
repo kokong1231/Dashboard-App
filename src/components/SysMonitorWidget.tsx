@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import * as Animatable from 'react-native-animatable';
 import GlowBox from './GlowBox';
+import PulseText from './PulseText';
 import ClaudeMonitorPage from './ClaudeMonitorPage';
 import SentryPage from './SentryPage';
 import { COLORS, FONTS, SPACING } from '@/theme';
 import { GitAction } from '@/api/githubApi';
 import { useGitStore } from '@/store/useGitStore';
+import { useInterval } from '@/hooks/useInterval';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -69,8 +70,11 @@ function Divider() {
 
 // ── Action card (large/prominent) ─────────────────────────────────────────────
 
-function ActionItem({ item, tick }: { item: GitAction; tick: number }) {
+// 진행 바 틱은 실행 중인 카드 안에서만 돈다 (위젯 전체를 매초 리렌더하지 않음)
+const ActionItem = React.memo(function ActionItem({ item }: { item: GitAction }) {
   const [icon, iconColor] = actionIcon(item.status, item.conclusion);
+  const [tick, setTick] = useState(0);
+  useInterval(() => setTick(t => t + 1), item.status === 'in_progress' ? 1000 : null);
 
   const conclusionLabel =
     item.status === 'in_progress' ? 'IN PROGRESS' :
@@ -84,7 +88,6 @@ function ActionItem({ item, tick }: { item: GitAction; tick: number }) {
   const br  = item.branch.length > 16   ? `${item.branch.slice(0, 15)}…`  : item.branch;
   const age = relTime(item.timestamp);
   const isRunning = item.status === 'in_progress';
-  const isQueued  = item.status === 'queued';
   const isFailed  = item.conclusion === 'failure';
 
   return (
@@ -97,13 +100,9 @@ function ActionItem({ item, tick }: { item: GitAction; tick: number }) {
       {/* Row 1: icon + repo + age */}
       <View style={styles.actionTop}>
         {isRunning ? (
-          <Animatable.Text
-            animation="flash"
-            iterationCount="infinite"
-            duration={700}
-            style={[styles.actionIcon, { color: iconColor }]}>
+          <PulseText duration={700} style={[styles.actionIcon, { color: iconColor }]}>
             {icon}
-          </Animatable.Text>
+          </PulseText>
         ) : (
           <Text style={[styles.actionIcon, { color: iconColor }]}>{icon}</Text>
         )}
@@ -116,26 +115,12 @@ function ActionItem({ item, tick }: { item: GitAction; tick: number }) {
 
       {/* Row 3: animated bar + status label */}
       <View style={styles.actionBarRow}>
-        {isRunning ? (
-          <Animatable.Text
-            animation="flash"
-            iterationCount="infinite"
-            duration={1200}
-            style={[styles.actionBar, { color: iconColor }]}>
-            {bar}
-          </Animatable.Text>
-        ) : (
-          <Text style={[styles.actionBar, { color: iconColor }]}>{bar}</Text>
-        )}
+        <Text style={[styles.actionBar, { color: iconColor }]}>{bar}</Text>
         <View style={[styles.actionConclusionBadge, { borderColor: iconColor }]}>
-          {(isRunning || isQueued) ? (
-            <Animatable.Text
-              animation={isRunning ? 'flash' : undefined}
-              iterationCount="infinite"
-              duration={900}
-              style={[styles.actionConclusionText, { color: iconColor }]}>
+          {isRunning ? (
+            <PulseText duration={900} style={[styles.actionConclusionText, { color: iconColor }]}>
               {conclusionLabel}
-            </Animatable.Text>
+            </PulseText>
           ) : (
             <Text style={[styles.actionConclusionText, { color: iconColor }]}>{conclusionLabel}</Text>
           )}
@@ -143,14 +128,11 @@ function ActionItem({ item, tick }: { item: GitAction; tick: number }) {
       </View>
     </View>
   );
-}
+});
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 export default function SysMonitorWidget() {
-  const [animTick, setAnimTick] = useState(0);
-  const tickRef = useRef(0);
-
   const gitActions  = useGitStore(s => s.actions);
   const gitUser     = useGitStore(s => s.username);
   const gitFetched  = useGitStore(s => s.fetchedAt);
@@ -160,15 +142,6 @@ export default function SysMonitorWidget() {
   const [page,       setPage]       = useState(0);
   const [panelSize,  setPanelSize]  = useState({ width: 0, height: 0 });
   const hScrollRef = useRef<ScrollView>(null);
-
-  // 1s tick drives the in-progress action bar animation
-  useEffect(() => {
-    const id = setInterval(() => {
-      tickRef.current += 1;
-      setAnimTick(tickRef.current);
-    }, 1000);
-    return () => clearInterval(id);
-  }, []);
 
   const PAGE_DOTS   = ['● ○ ○', '○ ● ○', '○ ○ ●'];
   const PAGE_TITLES = ['◈ CLAUDE::MONITOR', '◈ GIT::ACTIONS', '◈ SENTRY::ERR_LOG'];
@@ -233,10 +206,9 @@ export default function SysMonitorWidget() {
                     <View style={[styles.summaryCell, { borderColor: COLORS.amber }]}>
                       <Text style={[styles.summaryNum, { color: runningCount > 0 ? COLORS.amber : COLORS.greenFaint }]}>
                         {runningCount > 0 ? (
-                          <Animatable.Text animation="flash" iterationCount="infinite" duration={700}
-                            style={[styles.summaryNum, { color: COLORS.amber }]}>
+                          <PulseText duration={700} style={[styles.summaryNum, { color: COLORS.amber }]}>
                             {String(runningCount)}
-                          </Animatable.Text>
+                          </PulseText>
                         ) : '0'}
                       </Text>
                       <Text style={styles.summaryLabel}>RUNNING</Text>
@@ -271,17 +243,16 @@ export default function SysMonitorWidget() {
                   <Text style={styles.gitErrorText}>⚠ CONNECTION FAILED</Text>
                 )}
                 {gitLoading && gitActions.length === 0 && (
-                  <Animatable.Text animation="flash" iterationCount="infinite" duration={800}
-                    style={styles.gitDimText}>
+                  <PulseText duration={800} style={styles.gitDimText}>
                     {'FETCHING ACTIONS…'}
-                  </Animatable.Text>
+                  </PulseText>
                 )}
                 {!gitLoading && !gitError && gitActions.length === 0 && (
                   <Text style={styles.gitDimText}>NO WORKFLOW RUNS</Text>
                 )}
 
                 {gitActions.map((item, idx) => (
-                  <ActionItem key={`a${idx}`} item={item} tick={animTick} />
+                  <ActionItem key={`a${idx}`} item={item} />
                 ))}
 
                 <View style={{ height: SPACING.md }} />
