@@ -11,7 +11,6 @@ import { formatTokens, formatUsd } from '@/utils/formatters';
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const CLAUDE_REFRESH_MS = 5 * 60 * 1000; // Notion DB에 5분 간격으로 새 행이 쌓임
-const BAR_CELLS = 14;
 const LABEL_W = 32;
 const RESET_DROP = -5; // 사용률이 5%p 이상 급락하면 세션 리셋으로 판정
 // 선택: .env에 월 예산을 넣으면 남은 예산 표시 (API 키로는 크레딧 잔액 조회 불가)
@@ -116,13 +115,15 @@ function Divider() {
 }
 function UsageBar({ label, pct }: { label: string; pct: number | null }) {
   const color = usageColor(pct);
-  const filled = pct == null ? 0 : Math.round((Math.min(pct, 100) / 100) * BAR_CELLS);
-  const bar = '█'.repeat(filled) + '░'.repeat(BAR_CELLS - filled);
+  const fill = pct == null ? 0 : Math.max(0, Math.min(pct, 100));
   const pctStr = pct == null ? ' --%' : `${String(pct).padStart(3, ' ')}%`;
   return (
     <View style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowBar, { color }]}>{bar}</Text>
+      {/* 퍼센트 표시 직전까지 남는 폭을 전부 쓰는 게이지 */}
+      <View style={styles.rowTrack}>
+        <View style={[styles.rowFill, { width: `${fill}%`, backgroundColor: color }]} />
+      </View>
       <Text style={[styles.rowValue, { color }]}>{pctStr}</Text>
     </View>
   );
@@ -482,7 +483,14 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     width: LABEL_W,
   },
-  rowBar: { fontFamily: FONTS.mono, fontSize: 10, flex: 1, letterSpacing: -0.5 },
+  rowTrack: {
+    flex: 1,
+    height: 8,
+    backgroundColor: 'rgba(0, 255, 65, 0.10)',
+    borderWidth: 1,
+    borderColor: COLORS.borderDim,
+  },
+  rowFill: { height: '100%' },
   rowValue: {
     fontFamily: FONTS.mono,
     fontSize: 10,

@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, ViewStyle } from 'react-native';
+import DecodeText from './DecodeText';
 import { COLORS, FONTS, SPACING } from '@/theme';
 
 interface GlowBoxProps {
@@ -25,9 +26,9 @@ export default function GlowBox({
     <View style={[styles.container, dim && styles.containerDim, style]}>
       {(title || titleRight) && (
         <View style={styles.titleBar}>
-          <Text style={styles.titleText} numberOfLines={1}>
+          <DecodeText style={styles.titleText} numberOfLines={1} duration={500}>
             {title ?? ''}
-          </Text>
+          </DecodeText>
           {typeof titleRight === 'string' ? (
             <Text style={styles.titleRight} numberOfLines={1}>
               {titleRight}

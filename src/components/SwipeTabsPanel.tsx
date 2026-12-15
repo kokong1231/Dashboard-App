@@ -6,10 +6,10 @@ import {
   PanResponder,
   ScrollView,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import DecodeText from './DecodeText';
 import { COLORS, FONTS, SPACING } from '@/theme';
 
 export interface SwipeTab {
@@ -99,9 +99,13 @@ export default function SwipeTabsPanel({ tabs, initialIndex = 0 }: Props) {
               style={[styles.tab, active && styles.tabActive]}
               onPress={() => goTo(i)}
             >
-              <Text style={[styles.tabText, active && styles.tabTextActive]} numberOfLines={1}>
+              <DecodeText
+                style={[styles.tabText, active && styles.tabTextActive]}
+                numberOfLines={1}
+                duration={400}
+              >
                 {active ? `▸ ${t.label}` : t.label}
-              </Text>
+              </DecodeText>
             </TouchableOpacity>
           );
         })}

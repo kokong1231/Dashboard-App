@@ -14,6 +14,7 @@ import { RootStackParamList } from '@/navigation/RootNavigator';
 import { useTechBriefStore } from '@/store/useTechBriefStore';
 import { TechBriefCategory, TechBriefItem, TechBriefMeta, TechBriefUrgency } from '@/types';
 import { useInterval } from '@/hooks/useInterval';
+import DecodeText from './DecodeText';
 import { COLORS, FONTS, SPACING } from '@/theme';
 import GlowBox from './GlowBox';
 import PulseText from './PulseText';
@@ -125,7 +126,7 @@ function DetailSection({ label, color, body }: { label: string; color: string; b
         <Text style={[styles.sectionLabel, { color }]}>{`// ${label}`}</Text>
         <View style={[styles.sectionRule, { backgroundColor: color }]} />
       </View>
-      <Text style={styles.sectionBody}>{body}</Text>
+      <DecodeText style={styles.sectionBody}>{body}</DecodeText>
     </View>
   );
 }
@@ -153,19 +154,19 @@ function ItemDetail({
       onScrollBeginDrag={onInteract}
     >
       <View style={styles.detailHead}>
-        <Text style={[styles.catBadge, { color: cColor, borderColor: cColor }]}>
+        <DecodeText style={[styles.catBadge, { color: cColor, borderColor: cColor }]}>
           {item.category}
-        </Text>
-        <Text style={[styles.urgency, { color: urgencyColor(item.urgency) }]}>
+        </DecodeText>
+        <DecodeText style={[styles.urgency, { color: urgencyColor(item.urgency) }]}>
           {`▲ ${item.urgency.toUpperCase()}`}
-        </Text>
+        </DecodeText>
         <View style={styles.flex} />
         <Text style={styles.counter}>{`${String(index + 1).padStart(2, '0')}/${String(
           total,
         ).padStart(2, '0')}`}</Text>
       </View>
-      <Text style={styles.itemTitle}>{item.title}</Text>
-      <Text style={styles.summary}>{item.summary}</Text>
+      <DecodeText style={styles.itemTitle}>{item.title}</DecodeText>
+      <DecodeText style={styles.summary}>{item.summary}</DecodeText>
 
       <DetailSection label="배경" color={COLORS.greenDim} body={item.context} />
       <DetailSection label="영향" color={COLORS.amber} body={item.impact} />
@@ -180,7 +181,7 @@ function ItemDetail({
           {item.points.map((pt, i) => (
             <View key={i} style={styles.pointRow}>
               <Text style={styles.pointBullet}>{'›'}</Text>
-              <Text style={styles.pointText}>{pt}</Text>
+              <DecodeText style={styles.pointText}>{pt}</DecodeText>
             </View>
           ))}
         </View>
