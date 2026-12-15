@@ -22,7 +22,9 @@ export const COLORS = {
 };
 
 export const FONTS = {
-  mono: Platform.select({ android: 'monospace', ios: 'Courier New', default: 'monospace' }),
+  // Android: 번들된 D2Coding (android/app/src/main/assets/fonts, SIL OFL 1.1) — 한글까지 고정폭.
+  // iOS는 아직 폰트를 번들하지 않아 시스템 고정폭을 쓴다.
+  mono: Platform.select({ android: 'D2Coding', ios: 'Courier New', default: 'monospace' }),
   sizes: {
     xs: 13,
     sm: 16,
