@@ -162,7 +162,7 @@ function CardBody({ card, done, floating, onPress, onLongPress, onPressOut }: Ca
       )}
 
       {card.memo ? (
-        <Text style={styles.memoText} numberOfLines={2}>{card.memo}</Text>
+        <Text style={styles.memoText}>{card.memo}</Text>
       ) : null}
     </Pressable>
   );

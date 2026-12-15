@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { CalendarEventReadable } from 'react-native-calendar-events';
 import GlowBox from './GlowBox';
+import DecodeText from './DecodeText';
 import { EventListModal } from './CalendarEventModal';
 import { COLORS, FONTS, SPACING } from '@/theme';
 import { useCalendarStore } from '@/store/useCalendarStore';
@@ -147,8 +148,12 @@ export default function CalendarWidget() {
           <Text style={styles.navArrow}>{'‹'}</Text>
         </TouchableOpacity>
         <View style={styles.monthTitleWrap}>
-          <Text style={styles.monthLabel}>{MONTH_NAMES[month]}</Text>
-          <Text style={styles.yearLabel}>{String(year)}</Text>
+          <DecodeText style={styles.monthLabel} duration={450}>
+            {MONTH_NAMES[month]}
+          </DecodeText>
+          <DecodeText style={styles.yearLabel} duration={450}>
+            {String(year)}
+          </DecodeText>
         </View>
         <TouchableOpacity onPress={nextMonth} style={styles.navBtn}>
           <Text style={styles.navArrow}>{'›'}</Text>
