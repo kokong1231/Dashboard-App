@@ -17,11 +17,12 @@ const escapeAs = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 /** @param {{ key: string, modifiers: string[] }} spec */
 export function buildKeystrokeScript({ key, modifiers }) {
   const mods = (modifiers ?? []).map((m) => {
-    if (!MOD_SCRIPT[m]) throw new Error(`unknown modifier: ${m}`);
+    if (!Object.hasOwn(MOD_SCRIPT, m)) throw new Error(`unknown modifier: ${m}`);
     return MOD_SCRIPT[m];
   });
   const using = mods.length ? ` using {${mods.join(', ')}}` : '';
-  const special = SPECIAL_KEYS[key.toLowerCase()];
+  const lower = key.toLowerCase();
+  const special = Object.hasOwn(SPECIAL_KEYS, lower) ? SPECIAL_KEYS[lower] : undefined;
   let body;
   if (special !== undefined && key.length > 1) body = `key code ${special}${using}`;
   else if ([...key].length === 1) body = `keystroke "${escapeAs(key)}"${using}`;

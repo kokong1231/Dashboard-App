@@ -38,3 +38,10 @@ test('keysLabel orders modifiers', () => {
   assert.equal(keysLabel({ key: 't', modifiers: ['cmd', 'shift'] }), '⇧⌘T');
   assert.equal(keysLabel({ key: 'a', modifiers: ['cmd', 'ctrl', 'opt', 'shift'] }), '⌃⌥⇧⌘A');
 });
+
+test('inherited Object.prototype names are rejected as key and modifier', () => {
+  for (const name of ['constructor', '__proto__', 'toString']) {
+    assert.throws(() => buildKeystrokeScript({ key: name, modifiers: [] }));
+    assert.throws(() => buildKeystrokeScript({ key: 't', modifiers: [name] }));
+  }
+});
