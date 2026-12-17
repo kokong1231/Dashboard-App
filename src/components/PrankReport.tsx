@@ -17,7 +17,7 @@ import { COLORS, FONTS } from '@/theme';
 import { PARTNER_WHO } from '@/store/useLinkStore';
 import { usePrankStore } from '@/store/usePrankStore';
 import { DASH_SECTIONS, NAMES, PrankPlan, SectionInfo, Who } from '@/prank/prankTypes';
-import { PrankOverlay, usePrankTransform } from './PrankFx';
+import { PlanOverlay, usePlanTransform } from './PrankFx';
 
 // ── 장난 보고 카드 (장난친 쪽) ───────────────────────────────────────────────
 // 내 펫이 돌아오면 상대 대시보드 미니맵 위에서 어떤 섹션에 무슨 장난을 쳤는지
@@ -46,7 +46,7 @@ const SOURCE_LABEL: Record<PrankPlan['source'], string> = {
 };
 
 /** 데모 한 바퀴: 펫 도착 → 장난(0→1) → 잠깐 감상 → 수습(1→0) → 쉼 */
-const LOOP = { arrive: 700, prank: 1300, hold: 1600, fix: 1200, rest: 700 };
+const LOOP = { arrive: 700, prank: 2200, hold: 2000, fix: 1400, rest: 700 };
 
 function FakeContent({ w, h }: { w: number; h: number }) {
   const rows = Math.max(2, Math.floor((h - 12) / 9));
@@ -74,7 +74,7 @@ function TargetBox({
 }) {
   const w = s.rect.w * MAP_W;
   const h = s.rect.h * MAP_H;
-  const transform = usePrankTransform(plan.effects, amt);
+  const transform = usePlanTransform(plan, amt, w - 2, h - 2);
   const ring = useAnimatedStyle(() => ({ opacity: 0.5 + amt.value * 0.5 }));
   return (
     <View
@@ -90,7 +90,7 @@ function TargetBox({
           {s.name}
         </Text>
       </Animated.View>
-      <PrankOverlay effects={plan.effects} amt={amt} w={w - 2} h={h - 2} seed={s.id} />
+      <PlanOverlay plan={plan} amt={amt} w={w - 2} h={h - 2} seed={s.id} />
       <Animated.View style={[StyleSheet.absoluteFill, styles.hotRing, ring]} pointerEvents="none" />
     </View>
   );

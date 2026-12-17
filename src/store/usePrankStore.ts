@@ -22,7 +22,7 @@ const PARTNER = PARTNER_WHO as Who;
 /** 작전 구상 최소 시간 — 너무 빨리 떠나면 연출이 안 보인다 */
 const PLOT_MIN_MS = 1400;
 /** 키 없는 쪽이 상대에게 장난을 부탁하고 기다리는 시간 */
-const PLAN_WAIT_MS = 15_000;
+const PLAN_WAIT_MS = 32_000;
 /** 펫이 하던 일을 마치고 떠나기까지 기다리는 최대 시간 (못 떠나도 장난은 보낸다) */
 const LEAVE_FALLBACK_MS = 30_000;
 /** 펫이 돌아오는 연출을 끝내지 못해도 넘어가는 시간 */
@@ -93,7 +93,12 @@ const clearInc = () => {
 };
 
 /** 수습 시간 — 효과가 많을수록 오래 */
-const fixMsOf = (p: PrankPlan) => 4200 + p.effects.length * 1300;
+/** 수습 시간 — 어지른 만큼 오래 걸린다 (그려 둔 장면은 요소 수에 비례) */
+const fixMsOf = (p: PrankPlan) =>
+  Math.min(
+    10_000,
+    4200 + p.effects.length * 1300 + (p.scene ? p.scene.layers.length * 450 + 600 : 0),
+  );
 
 const newId = () => `${ME}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4)}`;
 
