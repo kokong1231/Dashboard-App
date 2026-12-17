@@ -36,7 +36,10 @@ interface DeckState {
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let appStateSub: { remove: () => void } | null = null;
-let polling = false;
+// 폴링 세대: 정지/재시작마다 올라가며, 이전 세대의 응답은 버린다
+let gen = 0;
+let inFlightGen = -1;
+let initStarted = false;
 
 function pairErrorMessage(err: unknown): string {
   const e = err as { response?: { status?: number; data?: { error?: string } } } | null;
@@ -48,26 +51,28 @@ function pairErrorMessage(err: unknown): string {
 
 export const useDeckStore = create<DeckState>((set, get) => {
   const stopPolling = () => {
+    gen += 1;
     if (timer) clearInterval(timer);
     timer = null;
   };
 
   const poll = async () => {
     const { host, token } = get();
-    if (!host || !token || polling) return;
-    polling = true;
+    const g = gen;
+    if (!host || !token || inFlightGen === g) return;
+    inFlightGen = g;
     try {
       const api = createDeckApi(host, token);
       const status = await api.status();
       // 폴링 중 짝맺음이 해제/변경됐으면 결과를 버린다
-      if (get().token !== token || get().host !== host) return;
+      if (g !== gen) return;
       set({ running: status.running, accessibility: status.accessibility, conn: 'online' });
       if (shouldRefetchDeck(get().deck?.version ?? null, status)) {
         const deck = await api.deck();
-        if (get().token === token) set({ deck });
+        if (g === gen) set({ deck });
       }
     } catch (err) {
-      if (get().token !== token) return;
+      if (g !== gen) return;
       if (nextConnOnError(err) === 'unpaired') {
         AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
         stopPolling();
@@ -76,7 +81,7 @@ export const useDeckStore = create<DeckState>((set, get) => {
         set({ conn: 'offline' });
       }
     } finally {
-      polling = false;
+      if (inFlightGen === g) inFlightGen = -1;
     }
   };
 
@@ -104,12 +109,16 @@ export const useDeckStore = create<DeckState>((set, get) => {
     lastError: null,
 
     init: async () => {
+      if (initStarted) return;
+      initStarted = true;
       ensureAppStateListener();
       try {
         const [host, token] = await Promise.all([
           AsyncStorage.getItem(HOST_KEY),
           AsyncStorage.getItem(TOKEN_KEY),
         ]);
+        // 읽는 동안 pair/setHost 가 상태를 채웠으면 덮어쓰지 않는다
+        if (get().host || get().token) return;
         set({ host, token });
         if (host && token) {
           set({ conn: 'connecting' });
