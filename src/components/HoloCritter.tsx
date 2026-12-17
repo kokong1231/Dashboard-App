@@ -550,6 +550,78 @@ function TrailDot({
   );
 }
 
+// ── 말풍선 ───────────────────────────────────────────────────────────────────
+// 튕기지 않고 홀로그램처럼 지직 켜진다. 내용이 바뀔 때도 짧게 지직이고,
+// 패치 진행률처럼 같은 종류의 글이 갱신될 땐 깜빡이지 않고 글자만 바뀐다.
+
+type BubbleKind = 'normal' | 'snark' | 'panic';
+const FLICK_MS = 280;
+
+function HoloBubble({
+  text,
+  kind,
+  clk,
+}: {
+  text: string;
+  kind: BubbleKind;
+  clk: SharedValue<number>;
+}) {
+  const flick = useSharedValue(0);
+  const prev = useRef<string | null>(null);
+  useEffect(() => {
+    const p = prev.current;
+    prev.current = text;
+    if (p != null && p.startsWith('[') && text.startsWith('[')) return;
+    flick.set(0);
+    flick.set(withTiming(1, { duration: FLICK_MS, easing: Easing.linear }));
+  }, [text, flick]);
+  const style = useAnimatedStyle(() => {
+    if (flick.value < 1) {
+      // 켜지는 중: 몇 프레임 끊겼다 붙었다 하며 옆으로 살짝 어긋난다
+      const k = Math.floor(flick.value * 9);
+      const on = rnd(k, 80) > 0.35 || flick.value > 0.8;
+      return {
+        opacity: on ? 0.55 + flick.value * 0.4 : 0.12,
+        transform: [{ translateX: on && flick.value < 0.8 ? (rnd(k, 81) - 0.5) * 6 : 0 }],
+      };
+    }
+    // 켜진 뒤: 은은하게 떨리다 가끔 한 번 지직
+    const k = Math.floor(clk.value * 180);
+    const glitch = rnd(k, 82) < 0.025;
+    return {
+      opacity: glitch ? 0.45 : 0.88 + rnd(k, 83) * 0.1,
+      transform: [{ translateX: glitch ? (rnd(k, 84) - 0.5) * 4 : 0 }],
+    };
+  });
+  return (
+    <Animated.View
+      exiting={FadeOut.duration(120)}
+      style={[styles.bubbleSlot, style]}
+      pointerEvents="none"
+    >
+      <View
+        style={[
+          styles.bubble,
+          kind === 'snark' && styles.bubbleSnark,
+          kind === 'panic' && styles.bubblePanic,
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.bubbleText,
+            kind === 'snark' && styles.bubbleSnarkText,
+            kind === 'panic' && styles.bubblePanicText,
+          ]}
+        >
+          {text}
+        </Text>
+        <View style={styles.bubbleScan} />
+      </View>
+    </Animated.View>
+  );
+}
+
 // ── 순간이동 (데이터 전송) ───────────────────────────────────────────────────
 // 몸이 세로 빛줄기로 분해되고, 패킷들이 목적지로 쏘아진 뒤 그 자리에서 다시 조립된다.
 
@@ -1180,7 +1252,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
 
   // 무시 중엔 말풍선을 덮어쓰되, 패치 진행률은 그대로 둔다
   const shownBubble = snark && mode !== 'fix' ? snark : bubble;
-  const bubbleKind = mode === 'held' ? 'panic' : snark && mode !== 'fix' ? 'snark' : 'normal';
+  const bubbleKind: BubbleKind =
+    mode === 'held' ? 'panic' : snark && mode !== 'fix' ? 'snark' : 'normal';
 
   return (
     <View
@@ -1215,34 +1288,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
 
           {shieldKey > 0 && snark && <Shield key={shieldKey} />}
 
-          {shownBubble ? (
-            <Animated.View
-              key={shownBubble}
-              entering={ZoomIn.springify().damping(12)}
-              exiting={FadeOut.duration(150)}
-              style={styles.bubbleSlot}
-              pointerEvents="none"
-            >
-              <View
-                style={[
-                  styles.bubble,
-                  bubbleKind === 'snark' && styles.bubbleSnark,
-                  bubbleKind === 'panic' && styles.bubblePanic,
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.bubbleText,
-                    bubbleKind === 'snark' && styles.bubbleSnarkText,
-                    bubbleKind === 'panic' && styles.bubblePanicText,
-                  ]}
-                >
-                  {shownBubble}
-                </Text>
-              </View>
-            </Animated.View>
-          ) : null}
+          {shownBubble ? <HoloBubble text={shownBubble} kind={bubbleKind} clk={clk} /> : null}
 
           <View {...pan.panHandlers} hitSlop={12}>
             <Animated.View style={[styles.sprite, floatStyle]}>
@@ -1457,6 +1503,14 @@ const styles = StyleSheet.create({
     borderColor: COLORS.green,
     backgroundColor: 'rgba(0, 10, 4, 0.9)',
     alignItems: 'center',
+  },
+  bubbleScan: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '50%',
+    height: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
   bubbleSnark: { borderColor: COLORS.cyan },
   bubblePanic: { borderColor: COLORS.amber },
