@@ -401,6 +401,19 @@ const DOUBLE_TAP_MS = 280;
 const PLOT_TALK = ['히히…', '음흉♪', '뭐 하지~', '@#~♪', '몰래몰래'];
 const BUSY_TALK = ['잠깐만~!', '바빠♪', '이거 먼저!'];
 
+/** 말풍선 등장 — 88% 크기에서 살짝만 통통 (예전 ZoomIn 스프링은 너무 출렁였다) */
+const bubbleIn = () => {
+  'worklet';
+  const spring = { damping: 15, stiffness: 320, mass: 0.6 };
+  return {
+    initialValues: { opacity: 0, transform: [{ translateY: 3 }, { scale: 0.88 }] },
+    animations: {
+      opacity: withTiming(1, { duration: 120 }),
+      transform: [{ translateY: withSpring(0, spring) }, { scale: withSpring(1, spring) }],
+    },
+  };
+};
+
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
 
@@ -1190,7 +1203,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
           {bubble ? (
             <Animated.View
               key={bubble}
-              entering={ZoomIn.springify().damping(12)}
+              entering={bubbleIn}
               exiting={FadeOut.duration(150)}
               style={styles.bubbleSlot}
               pointerEvents="none"
