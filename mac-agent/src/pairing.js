@@ -6,6 +6,14 @@ const CODE_TTL_MS = 300_000;
 const MAX_FAILS = 5;
 const LOCK_MS = 60_000;
 
+const MAX_NAME = 64;
+
+function sanitizeName(name) {
+  if (typeof name !== 'string') return 'unknown';
+  const n = name.trim().slice(0, MAX_NAME).trim();
+  return n || 'unknown';
+}
+
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest();
 
 /**
@@ -18,6 +26,7 @@ export function createPairing({ getDevices, setDevices, now = Date.now }) {
   let lockedUntil = 0;
 
   function rotate() {
+    fails = 0;
     code = String(crypto.randomInt(0, 10000)).padStart(4, '0');
     expiresAt = now() + CODE_TTL_MS;
   }
@@ -48,7 +57,7 @@ export function createPairing({ getDevices, setDevices, now = Date.now }) {
     const token = crypto.randomBytes(32).toString('hex');
     const device = {
       id: crypto.randomUUID(),
-      name: deviceName,
+      name: sanitizeName(deviceName),
       tokenHash: sha256(token).toString('hex'),
       pairedAt: now(),
     };

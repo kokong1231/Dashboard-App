@@ -68,3 +68,19 @@ test('revoke invalidates token; list hides tokenHash', () => {
   assert.equal(p.verifyToken(r.token), null);
   assert.equal(p.revoke(item.id), false);
 });
+
+test('deviceName is sanitized: non-string, empty, over-long', () => {
+  const { p, devices } = setup();
+  p.tryPair(p.currentCode().code, 42);
+  p.tryPair(p.currentCode().code, '   ');
+  p.tryPair(p.currentCode().code, '  ' + 'a'.repeat(100) + '  ');
+  assert.deepEqual(devices().map((d) => d.name), ['unknown', 'unknown', 'a'.repeat(64)]);
+});
+
+test('fail counter resets when the code expires', () => {
+  const { p, tick } = setup();
+  for (let i = 0; i < 4; i++) p.tryPair(wrongCode(p), 'x');
+  tick(300_000);
+  assert.deepEqual(p.tryPair(wrongCode(p), 'x'), { ok: false, error: 'bad_code' });
+  assert.equal(p.tryPair(p.currentCode().code, 'x').ok, true);
+});
