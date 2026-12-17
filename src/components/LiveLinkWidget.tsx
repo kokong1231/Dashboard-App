@@ -318,6 +318,11 @@ function LiveLinkWidget() {
   return (
     <GlowBox title="◉ LIVE::LINK" titleRight={right} style={styles.box} noPadding>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* 크로스 매치는 제일 위 */}
+        {insight?.together ? (
+          <CrossMatch text={insight.together} stamp={insight.generatedAt} />
+        ) : null}
+
         {insight?.headline ? (
           <DecodeText style={styles.headline} numberOfLines={2}>
             {`> ${insight.headline}`}
@@ -349,10 +354,6 @@ function LiveLinkWidget() {
           />
           <ScanSweep trigger={insight?.generatedAt} />
         </View>
-
-        {insight?.together ? (
-          <CrossMatch text={insight.together} stamp={insight.generatedAt} />
-        ) : null}
 
         <View style={styles.footer}>
           {analyzing ? (

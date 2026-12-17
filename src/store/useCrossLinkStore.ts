@@ -32,7 +32,8 @@ export const ARRIVE_MS = 1300;
 export const LEAVE_MS = 1100;
 const LINE_MS = 1900;
 /** 내 펫이 섹션에 도착하지 못하면(숨김 등) 연출 없이 바로 보여 준다 */
-const SUMMON_TIMEOUT_MS = 12_000;
+// 펫이 하던 일(청소·패치·장난)을 마치고 오는 시간까지 넉넉히 기다린다
+const SUMMON_TIMEOUT_MS = 45_000;
 const CHUNK_MAX = 12;
 const CHUNKS_MAX = 6;
 

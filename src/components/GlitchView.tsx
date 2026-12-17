@@ -12,6 +12,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '@/theme';
+import PrankSection from './PrankFx';
 import { corruptionLevel, onRepair, sectionRects, Tier, tierOf } from '@/utils/sectionRects';
 
 // 512px 타일(@2x → 256dp). 대부분 투명하고 밝은/어두운 입자와 가로 긁힘이 섞여 있다.
@@ -266,7 +267,8 @@ function GlitchView({ children, style, seed = 0 }: GlitchViewProps) {
 
   return (
     <Animated.View style={[styles.root, style, bodyStyle]} onLayout={onLayout}>
-      {children}
+      {/* 상대 펫의 장난이 걸리면 내용물이 뒤집히거나 낙서가 덮인다 */}
+      <PrankSection seed={seed}>{children}</PrankSection>
       <View
         ref={measureRef}
         collapsable={false}

@@ -25,6 +25,7 @@ import {
 } from '@/utils/sectionRects';
 import { DiagLevel, DiagLine, runDiagnostics, summarize } from '@/utils/diagnostics';
 import { LIVE_LINK_SECTION, useCrossLinkStore } from '@/store/useCrossLinkStore';
+import { usePrankStore } from '@/store/usePrankStore';
 
 // ── 도트 스프라이트 ───────────────────────────────────────────────────────────
 // 후드를 푹 눌러쓴 동그란 머리. 몸 없이 머리만 홀로그램으로 투사된다. 16×16 픽셀, 한 픽셀 = P dp.
@@ -921,6 +922,16 @@ const GLITCH: Record<Mode, number> = {
   held: 0.45,
 };
 
+// ── 할 일 우선순위 ───────────────────────────────────────────────────────────
+// 하던 일(패치·크로스 매치·장난)은 끝까지 하고, 그 사이 들어온 일은 우선순위대로 줄 세워 이어서 한다.
+// 돌아다니기·쉬기 같은 일상 행동은 언제든 끊고 할 일을 먼저 한다.
+type TaskKind = 'prankOut' | 'prankFix' | 'cross' | 'fix';
+const PRIO: Record<TaskKind, number> = { prankOut: 0, prankFix: 1, cross: 2, fix: 3 };
+/** 더블 탭 판정 간격 */
+const DOUBLE_TAP_MS = 280;
+const PLOT_TALK = ['hmm…', 'exploit 탐색…', 'plan.exe', '흐흐…', 'scanning jin…'];
+const BUSY_TALK = ['잠깐만!', 'busy…', '하던 거 마저'];
+
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
@@ -975,6 +986,9 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const grabRef = useRef<() => void>(() => {});
   const dragRef = useRef<(dx: number, dy: number, vx: number) => void>(() => {});
   const dropRef = useRef<() => void>(() => {});
+  const prankRef = useRef<() => void>(() => {});
+  /** 장난치러 가서 자리에 없는 동안은 터치를 받지 않는다 */
+  const goneRef = useRef(false);
 
   const x = useSharedValue(-100);
   const y = useSharedValue(-100);
@@ -1192,15 +1206,60 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       }, 650);
     };
 
+    // ── 할 일 큐 ────────────────────────────────────────────────────────────
+    let busy: TaskKind | null = null;
+    const queue: TaskKind[] = [];
+    let held = false;
+    let grabStart = { x: 0, y: 0 };
+    // 아래에서 채운다 (함수끼리 서로 부르기 때문)
+    const runners = {} as Record<TaskKind, () => void>;
+
+    /** 일상 행동을 끊고 지금 자리에서 멈춘다 */
+    const halt = () => {
+      closeDiagRef.current();
+      stopTravel();
+      stopTicker();
+      if (timer) clearTimeout(timer);
+      cancelAnimation(x);
+      cancelAnimation(y);
+      cancelAnimation(rot);
+      rot.set(withSpring(0, { damping: 10 }));
+      sink.set(withSpring(0, { damping: 10 }));
+      lean.set(withSpring(0, { damping: 8 }));
+      pos = { x: x.get(), y: y.get() };
+    };
+
+    const start = (k: TaskKind) => {
+      busy = k;
+      if (k !== 'fix') halt();
+      runners[k]();
+    };
+
+    /** 할 일을 맡긴다 — 바쁘면 우선순위대로 줄 선다 */
+    const request = (k: TaskKind) => {
+      if (busy === k || queue.includes(k)) return;
+      if (busy || held) {
+        queue.push(k);
+        queue.sort((a, b) => PRIO[a] - PRIO[b]);
+        return;
+      }
+      start(k);
+    };
+
     const settle = (ms: [number, number] = [500, 1500]) => {
+      busy = null;
       setBubble(null);
       setMode('idle');
+      // 밀린 일이 있으면 바로 이어서
+      const queued = held ? undefined : queue.shift();
+      if (queued) return later(() => start(queued), 350);
       later(next, rand(ms[0], ms[1]));
     };
 
     // 노트북을 펼쳐 다다닥 패치
     const fix = () => {
-      if (section == null) return settle();
+      if (section == null || !corrupted(section)) return settle();
+      busy = 'fix';
       const level = corruptionLevel(section);
       const dur = Math.round(3500 + level * 3000);
       const started = Date.now();
@@ -1222,7 +1281,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     };
 
     const next = () => {
-      if (scene) return;
+      if (busy || held) return;
       const list = sections();
       if (list.length === 0) return later(next, 2000);
       let g = groundFor(section);
@@ -1289,30 +1348,17 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       }
     };
 
-    let held = false;
-    let grabStart = { x: 0, y: 0 };
-
     // ── 크로스 매치 링크: 라이브 링크로 가서 jin 의 펫을 맞이한다 ─────────────
-    let scene = false;
     const GUEST_GAP = 74;
 
     const summon = () => {
       const g = groundFor(LIVE_LINK_SECTION);
-      if (!g || held || hiddenRef.current) {
+      // 기다리는 사이 연출이 끝났으면(시간 초과) 다음 일로
+      if (useCrossLinkStore.getState().phase !== 'summon') return settle();
+      if (!g || hiddenRef.current) {
         useCrossLinkStore.getState().abort();
-        return;
+        return settle();
       }
-      scene = true;
-      closeDiagRef.current();
-      stopTravel();
-      stopTicker();
-      if (timer) clearTimeout(timer);
-      cancelAnimation(x);
-      cancelAnimation(y);
-      cancelAnimation(rot);
-      rot.set(withSpring(0, { damping: 10 }));
-      sink.set(withSpring(0, { damping: 10 }));
-      pos = { x: x.get(), y: y.get() };
 
       // 내 자리는 왼쪽, 손님 자리는 오른쪽 옆
       let hx = g.minX + (g.maxX - g.minX) * 0.28;
@@ -1340,10 +1386,10 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
 
     const unsubCross = useCrossLinkStore.subscribe((st, prev) => {
       if (st.phase === 'summon' && (prev.phase !== 'summon' || prev.key !== st.key)) {
-        summon();
+        request('cross');
         return;
       }
-      if (!scene) return;
+      if (busy !== 'cross') return;
       if (st.line !== prev.line) {
         if (st.line?.who === 'host') {
           setBubble(st.line.text);
@@ -1362,17 +1408,177 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         setBubble('ack ✓');
       }
       if (st.phase === 'idle') {
-        scene = false;
         markVisited(LIVE_LINK_SECTION);
         lookX.set(withTiming(0, { duration: 300 }));
         settle([900, 1600]);
       }
     });
 
+    // ── 장난 원정: 상대 대시보드로 전송돼 갔다가 돌아온다 ─────────────────────
+    const prank = () => usePrankStore.getState();
+    const edgeSpot = () => ({
+      x: SCREEN_W - (originRef.current?.x ?? 0) + 30,
+      y: pos.y - 40,
+    });
+    let plotTicker: ReturnType<typeof setInterval> | null = null;
+    const stopPlot = () => {
+      if (plotTicker) clearInterval(plotTicker);
+      plotTicker = null;
+    };
+
+    const depart = () => {
+      const plan = prank().out.plan;
+      stopPlot();
+      cancelAnimation(lookX);
+      lookX.set(withTiming(0, { duration: 150 }));
+      face.set(1);
+      setMode('move');
+      setBubble(plan?.prankLines[0] ?? 'hehe');
+      glitch.set(0.6);
+      later(() => {
+        setBubble(null);
+        warp.set(withTiming(1, { duration: 420, easing: Easing.in(Easing.quad) }));
+        later(() => {
+          const o = { x: SPRITE_W / 2, y: SPRITE_H / 2 };
+          const e = edgeSpot();
+          setTransfer({ key: Date.now(), x0: pos.x + o.x, y0: pos.y + o.y, x1: e.x, y1: e.y });
+          later(() => {
+            setTransfer(null);
+            glitch.set(GLITCH.idle);
+            goneRef.current = true;
+            prank().departed();
+          }, TRANSFER_MS + 80);
+        }, 440);
+      }, 900);
+    };
+
+    const comeBack = () => {
+      const plan = prank().out.plan;
+      const o = { x: SPRITE_W / 2, y: SPRITE_H / 2 };
+      const e = edgeSpot();
+      setTransfer({ key: Date.now(), x0: e.x, y0: e.y, x1: pos.x + o.x, y1: pos.y + o.y });
+      later(() => {
+        warp.set(withTiming(0, { duration: 480, easing: Easing.out(Easing.quad) }));
+        later(() => {
+          setTransfer(null);
+          goneRef.current = false;
+          setMode('talk');
+          prank().returned();
+          // 낄낄대며 자랑
+          setBubble(plan?.brag ?? 'mission complete');
+          rot.set(
+            withRepeat(
+              withSequence(withTiming(-7, { duration: 110 }), withTiming(7, { duration: 110 })),
+              6,
+              true,
+            ),
+          );
+          later(() => {
+            setBubble(plan?.prankLines[1] ?? 'ㅋㅋ');
+            later(() => {
+              cancelAnimation(rot);
+              rot.set(withSpring(0, { damping: 10 }));
+              settle([1200, 2000]);
+            }, 2200);
+          }, 4200);
+        }, 480);
+      }, TRANSFER_MS - 60);
+    };
+
+    runners.prankOut = () => {
+      const ph = prank().out.phase;
+      if (ph === 'plotting') {
+        // 노트북 대신 머리를 굴리며 작전 구상 — 장난이 정해지면 바로 출발
+        setMode('talk');
+        setBubble(pick(PLOT_TALK));
+        lookX.set(
+          withRepeat(
+            withSequence(withTiming(-1, { duration: 260 }), withTiming(1, { duration: 260 })),
+            -1,
+            true,
+          ),
+        );
+        stopPlot();
+        plotTicker = setInterval(() => setBubble(pick(PLOT_TALK)), 1100);
+      } else if (ph === 'leaving') {
+        depart();
+      } else {
+        settle();
+      }
+    };
+
+    runners.prankFix = () => {
+      const st = prank().inc;
+      const plan = st.plan;
+      if (!plan || (st.phase !== 'pranked' && st.phase !== 'leave')) return settle();
+      const g = groundFor(plan.section);
+      const fixHere = () => {
+        const ms = prank().startFix();
+        if (!ms) return settle();
+        const started = Date.now();
+        setMode('fix');
+        sink.set(withSpring(1, { damping: 14 }));
+        setBubble(plan.victimLines[0] ?? '?!');
+        let n = 0;
+        stopTicker();
+        ticker = setInterval(() => {
+          n += 1;
+          const p = Math.min(1, (Date.now() - started) / ms);
+          const vl = plan.victimLines[Math.floor(n / 3) % plan.victimLines.length];
+          setBubble(n % 3 === 1 ? vl : `${plan.fixAction} ${Math.round(p * 100)}%`);
+        }, 700);
+        later(() => {
+          stopTicker();
+          prank().fixDone();
+          sink.set(withSpring(0, { damping: 10 }));
+          setBubble('restored ✓');
+          later(() => settle([800, 1600]), 1400);
+        }, ms);
+      };
+      if (!g) return fixHere();
+      // 장난 친 섹션으로 허겁지겁
+      setMode('move');
+      setBubble('!?!?');
+      const tx = clamp(g.minX + (g.maxX - g.minX) * 0.3, g.minX, g.maxX);
+      if (section === plan.section) {
+        moveTo(tx, g.y, Math.max(400, (Math.abs(tx - pos.x) / 160) * 1000), fixHere);
+      } else {
+        section = plan.section;
+        teleportTo(tx, g.y, fixHere);
+      }
+    };
+    runners.cross = summon;
+    runners.fix = fix;
+
+    const unsubPrank = usePrankStore.subscribe((st, prev) => {
+      const o = st.out.phase;
+      if (o !== prev.out.phase) {
+        if (o === 'plotting') request('prankOut');
+        if (busy === 'prankOut') {
+          if (o === 'leaving') depart();
+          if (o === 'returning') comeBack();
+          if (o === 'idle' && prev.out.phase === 'plotting') settle();
+        }
+      }
+      const i = st.inc.phase;
+      if (i !== prev.inc.phase) {
+        // 누가 왔다! — 한가할 땐 그쪽을 쳐다본다
+        if (i === 'arrive' && !busy && !held) {
+          setBubble('…?');
+          lookX.set(withSequence(withTiming(1, { duration: 200 }), withDelay(1500, withTiming(0))));
+        }
+        if (i === 'pranked') request('prankFix');
+      }
+    });
+
     // ── 잡아서 옮기기 ────────────────────────────────────────────────────────
 
     grabRef.current = () => {
-      if (held || scene) return;
+      if (held) return;
+      if (busy) {
+        setBubble(pick(BUSY_TALK));
+        return;
+      }
       held = true;
       closeDiagRef.current();
       stopTravel();
@@ -1440,18 +1646,38 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       y.set(withTiming(g.y, { duration: dur, easing: Easing.out(Easing.back(1.6)) }));
       later(() => {
         pos = { x: tx, y: g.y };
+        if (queue.length) return settle();
         if (corrupted(target)) return fix();
         setBubble(pick(DROP_TALK));
         later(() => settle([600, 1400]), 1200);
       }, dur);
     };
 
-    if (useCrossLinkStore.getState().phase === 'summon') summon();
+    // ── 더블 탭 → 장난치러 출발 ───────────────────────────────────────────────
+    prankRef.current = () => {
+      if (held) return;
+      const ps = prank();
+      if (ps.out.phase !== 'idle') {
+        if (!busy) setBubble('이미 작전 중');
+        return;
+      }
+      const left = ps.cooldownUntil - Date.now();
+      if (left > 0) {
+        if (!busy) setBubble(`cooldown ${Math.ceil(left / 1000)}s`);
+        return;
+      }
+      // 스토어가 plotting 으로 바뀌면 구독에서 prankOut 을 맡긴다
+      ps.request();
+    };
+
+    if (useCrossLinkStore.getState().phase === 'summon') request('cross');
     else later(next, 2200);
     return () => {
       if (timer) clearTimeout(timer);
       stopTicker();
+      stopPlot();
       unsubCross();
+      unsubPrank();
     };
   }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve, glitch, warp, lookX]);
 
@@ -1459,6 +1685,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   // eslint-disable-next-line react-hooks/refs
   const [pan] = useState(() => {
     let grabbed = false;
+    let lastTap = 0;
+    let single: ReturnType<typeof setTimeout> | null = null;
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
@@ -1467,6 +1695,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         grabbed = false;
       },
       onPanResponderMove: (_, g) => {
+        if (goneRef.current) return;
         if (!grabbed && Math.abs(g.dx) + Math.abs(g.dy) > 8) {
           grabbed = true;
           grabRef.current();
@@ -1474,8 +1703,23 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         if (grabbed) dragRef.current(g.dx, g.dy, g.vx);
       },
       onPanResponderRelease: () => {
-        if (grabbed) dropRef.current();
-        else diagRef.current();
+        if (goneRef.current) return;
+        if (grabbed) {
+          dropRef.current();
+        } else if (Date.now() - lastTap < DOUBLE_TAP_MS) {
+          // 두 번 톡톡 → 상대 대시보드로 장난치러
+          if (single) clearTimeout(single);
+          single = null;
+          lastTap = 0;
+          prankRef.current();
+        } else {
+          // 한 번 → 점검 로그 (두 번째 탭을 잠깐 기다린 뒤)
+          lastTap = Date.now();
+          single = setTimeout(() => {
+            single = null;
+            diagRef.current();
+          }, DOUBLE_TAP_MS);
+        }
         grabbed = false;
       },
       onPanResponderTerminate: () => {

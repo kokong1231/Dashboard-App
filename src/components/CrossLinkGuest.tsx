@@ -20,8 +20,8 @@ import { ARRIVE_MS, CrossPhase, Spot, useCrossLinkStore } from '@/store/useCross
 // 데이터로 건너온 손님이라 주사선과 옅은 깜빡임을 얹는다.
 
 const P = 3;
-const SPRITE_W = 16 * P;
-const SPRITE_H = 16 * P;
+export const SPRITE_W = 16 * P;
+export const SPRITE_H = 16 * P;
 const SCREEN_W = Dimensions.get('window').width;
 
 const BODY = [
@@ -158,7 +158,7 @@ function Packet({ from, to, i }: { from: Spot; to: Spot; i: number }) {
   );
 }
 
-function PacketStream({ from, to }: { from: Spot; to: Spot }) {
+export function PacketStream({ from, to }: { from: Spot; to: Spot }) {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {Array.from({ length: PACKETS }, (_, i) => (
@@ -227,7 +227,15 @@ function LinkLine({ host, guest, who }: { host: Spot; guest: Spot; who: 'host' |
 
 // ── 손님 본체 ────────────────────────────────────────────────────────────────
 
-function Guest({ phase, spot, line }: { phase: CrossPhase; spot: Spot; line: string | null }) {
+export function Guest({
+  phase,
+  spot,
+  line,
+}: {
+  phase: CrossPhase;
+  spot: Spot;
+  line: string | null;
+}) {
   const warp = useSharedValue(1);
   const bob = useSharedValue(0);
   const hem = useSharedValue(0);

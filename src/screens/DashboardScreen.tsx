@@ -30,6 +30,8 @@ import GitPushToast from '@/components/GitPushToast';
 import HoloCritter from '@/components/HoloCritter';
 import CrossLinkGuest from '@/components/CrossLinkGuest';
 import CrossLinkToast from '@/components/CrossLinkToast';
+import PrankVisitor from '@/components/PrankVisitor';
+import PrankReport from '@/components/PrankReport';
 import { COLORS, SPACING } from '@/theme';
 import { useInterval } from '@/hooks/useInterval';
 import { useHourlyBrief } from '@/hooks/useHourlyBrief';
@@ -207,6 +209,9 @@ export default function DashboardScreen() {
       <HoloCritter hidden={expanded} />
       {/* 크로스 매치가 새로 써질 때 jin 대시보드에서 전송돼 오는 몽글이 */}
       <CrossLinkGuest hidden={expanded} />
+      {/* 더블 탭 장난: 상대 펫이 장난치러 건너옴 / 내 펫이 다녀와서 보고 */}
+      <PrankVisitor hidden={expanded} />
+      <PrankReport hidden={expanded} />
       <ScanBeam />
       <GitPushToast />
       <DigitalReveal />
