@@ -1,0 +1,112 @@
+// The only module that touches macOS. All processes via execFile (no shell).
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { readdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { buildKeystrokeScript } from './keys.js';
+
+const execFileAsync = promisify(execFile);
+const OSA_TIMEOUT = 5000;
+const APP_DIRS = ['/Applications', '/Applications/Utilities', '/System/Applications', '/System/Applications/Utilities', path.join(homedir(), 'Applications')];
+const APPS_TTL = 60_000;
+const RUNNING_TTL = 2000;
+
+const PANES = {
+  accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
+  automation: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation',
+};
+
+const JXA_RUNNING = `ObjC.import('AppKit');
+const apps = $.NSWorkspace.sharedWorkspace.runningApplications;
+const out = [];
+for (let i = 0; i < apps.count; i++) {
+  const a = apps.objectAtIndex(i);
+  if (Number(a.activationPolicy) !== 0) continue;
+  const id = ObjC.unwrap(a.bundleIdentifier);
+  if (id) out.push(id);
+}
+JSON.stringify(out);`;
+
+const JXA_FRONT = `ObjC.import('AppKit');
+const a = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+a && a.bundleIdentifier ? ObjC.unwrap(a.bundleIdentifier) : '';`;
+
+const JXA_TRUSTED = `ObjC.import('ApplicationServices'); $.AXIsProcessTrusted() ? 'true' : 'false';`;
+
+// argv[0] = app path, argv[1] = output png path
+const JXA_ICON = `ObjC.import('AppKit');
+function run(argv) {
+  const icon = $.NSWorkspace.sharedWorkspace.iconForFile(argv[0]);
+  const rep = $.NSBitmapImageRep.imageRepWithData(icon.TIFFRepresentation);
+  const png = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());
+  if (!png.writeToFileAtomically(argv[1], true)) throw new Error('icon write failed');
+}`;
+
+/** @param {typeof execFileAsync} run */
+export function createMac(run = execFileAsync) {
+  const osa = async (args) => (await run('osascript', args, { timeout: OSA_TIMEOUT })).stdout.trim();
+  const jxa = (script, argv = []) => osa(['-l', 'JavaScript', '-e', script, ...argv]);
+
+  let running = { at: 0, value: /** @type {string[]} */ ([]) };
+  let apps = { at: 0, value: /** @type {any[]|null} */ (null) };
+
+  async function scanApps() {
+    const found = new Map();
+    for (const dir of APP_DIRS) {
+      let names;
+      try { names = await readdir(dir); } catch { continue; }
+      for (const n of names.filter((x) => x.endsWith('.app'))) {
+        const appPath = path.join(dir, n);
+        try {
+          const { stdout } = await run('plutil', ['-extract', 'CFBundleIdentifier', 'raw', path.join(appPath, 'Contents/Info.plist')]);
+          const bundleId = stdout.trim();
+          if (bundleId && !found.has(bundleId)) found.set(bundleId, { name: n.slice(0, -4), bundleId, path: appPath });
+        } catch { /* skip apps without readable Info.plist */ }
+      }
+    }
+    return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  return {
+    async openBundle(bundleId) { await run('open', ['-b', bundleId]); },
+    async openUrl(url) { await run('open', [url]); },
+    async sendKeys(spec) { await osa(['-e', buildKeystrokeScript(spec)]); },
+
+    async runningBundleIds() {
+      if (Date.now() - running.at < RUNNING_TTL) return running.value;
+      const value = JSON.parse(await jxa(JXA_RUNNING));
+      running = { at: Date.now(), value };
+      return value;
+    },
+
+    async frontmostBundleId() {
+      return (await jxa(JXA_FRONT)) || null;
+    },
+
+    async permissions() {
+      let accessibility = false;
+      let automation = false;
+      try { accessibility = (await jxa(JXA_TRUSTED)) === 'true'; } catch { /* false */ }
+      try {
+        await osa(['-e', 'tell application "System Events" to get name of first process']);
+        automation = true;
+      } catch { /* -1743, timeout or other: not granted */ }
+      return { accessibility, automation };
+    },
+
+    async listApplications() {
+      if (apps.value && Date.now() - apps.at < APPS_TTL) return apps.value;
+      const value = await scanApps();
+      apps = { at: Date.now(), value };
+      return value;
+    },
+
+    async exportIcon(appPath, outPng) { await jxa(JXA_ICON, [appPath, outPng]); },
+
+    async openPrivacyPane(kind) {
+      if (!PANES[kind]) throw new Error(`unknown pane: ${kind}`);
+      await run('open', [PANES[kind]]);
+    },
+  };
+}
