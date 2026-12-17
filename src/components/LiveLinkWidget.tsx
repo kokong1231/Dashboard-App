@@ -112,6 +112,8 @@ interface CardProps {
   log: MediaLogEntry[];
   status: 'onair' | 'paused' | 'idle' | 'away' | 'offline';
   insight?: PersonInsight;
+  /** 재생 미디어가 바뀌어 새 분석을 기다리는 중 */
+  pending: boolean;
   tick: number;
   index: number;
 }
@@ -124,7 +126,7 @@ const STATUS_META: Record<CardProps['status'], { label: string; color: string }>
   offline: { label: 'NO SIGNAL', color: COLORS.red },
 };
 
-function PersonCard({ who, isMe, now, log, status, insight, tick, index }: CardProps) {
+function PersonCard({ who, isMe, now, log, status, insight, pending, tick, index }: CardProps) {
   const stats = useMemo(() => computeStats(log), [log]);
   const svc = getMediaService(now?.serviceId);
   const meta = STATUS_META[status];
@@ -166,14 +168,20 @@ function PersonCard({ who, isMe, now, log, status, insight, tick, index }: CardP
               {now!.artist}
             </Text>
           )}
-          {!!insight?.nowNote && (
-            <Animated.Text
-              key={insight.nowNote}
-              entering={FadeIn.duration(600)}
-              style={styles.nowNote}
-            >
-              {`› ${insight.nowNote}`}
-            </Animated.Text>
+          {pending ? (
+            <PulseText style={styles.nowNote} duration={600}>
+              {'› 분석 중..'}
+            </PulseText>
+          ) : (
+            !!insight?.nowNote && (
+              <Animated.Text
+                key={insight.nowNote}
+                entering={FadeIn.duration(600)}
+                style={styles.nowNote}
+              >
+                {`› ${insight.nowNote}`}
+              </Animated.Text>
+            )
           )}
         </View>
       ) : (
@@ -183,7 +191,13 @@ function PersonCard({ who, isMe, now, log, status, insight, tick, index }: CardP
       )}
 
       {/* Claude 가 붙인 타이틀 */}
-      {insight ? (
+      {pending ? (
+        <View style={styles.titleBlock}>
+          <PulseText style={styles.analyzingText} duration={600}>
+            {'분석 중..'}
+          </PulseText>
+        </View>
+      ) : insight ? (
         <View style={styles.titleBlock}>
           <DecodeText style={styles.title} duration={900}>
             {`『${insight.title}』`}
@@ -235,6 +249,7 @@ function LiveLinkWidget() {
   const partner = useLinkStore(s => s.partner);
   const insight = useLinkStore(s => s.insight);
   const analyzing = useLinkStore(s => s.analyzing);
+  const pending = useLinkStore(s => s.pending);
   const error = useLinkStore(s => s.error);
   const nextAt = useLinkStore(s => s.nextInsightAt);
   const analyze = useLinkStore(s => s.analyze);
@@ -269,6 +284,7 @@ function LiveLinkWidget() {
             log={myLog}
             status={statusOf(myNow, 'live', false)}
             insight={pick(MY_WHO)}
+            pending={!!pending[MY_WHO]}
             tick={tick}
             index={0}
           />
@@ -279,6 +295,7 @@ function LiveLinkWidget() {
             log={partner.log}
             status={statusOf(partner.now, partner.presence, stale)}
             insight={pick(PARTNER_WHO)}
+            pending={!!pending[PARTNER_WHO]}
             tick={tick}
             index={1}
           />
@@ -396,6 +413,12 @@ const styles = StyleSheet.create({
     textShadowColor: COLORS.green,
     textShadowRadius: 8,
     textShadowOffset: { width: 0, height: 0 },
+  },
+  analyzingText: {
+    fontFamily: mono,
+    fontSize: FONTS.sizes.sm,
+    color: COLORS.amber,
+    letterSpacing: 1,
   },
   tagline: { fontFamily: mono, fontSize: FONTS.sizes.xs - 1, color: COLORS.white, opacity: 0.85 },
   traits: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
