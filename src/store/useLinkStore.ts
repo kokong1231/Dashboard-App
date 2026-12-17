@@ -1,0 +1,243 @@
+import { create } from 'zustand';
+import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { io, Socket } from 'socket.io-client';
+import { MediaLogEntry, NowPlaying, useMediaStore } from './useMediaStore';
+import {
+  MediaInsight,
+  PersonInput,
+  generateMediaInsight,
+  hasClaudeKey,
+  insightSignature,
+} from '@/api/mediaInsightApi';
+import { onInsightUsage } from '@/api/mediaInsightUsage';
+
+// ── Identity ──────────────────────────────────────────────────────────────────
+
+const SOCKET_URL = 'https://socket.jihun.site';
+export const MY_WHO = 'ohs';
+export const PARTNER_WHO = 'kj';
+export const NAMES: Record<string, string> = { ohs: 'OHS', kj: 'KJ' };
+
+// ── Timing ────────────────────────────────────────────────────────────────────
+
+/** 지금 보는 콘텐츠 상태를 서로 주고받는 주기 */
+export const LIVE_SYNC_MS = 30_000;
+/** Claude 성향 분석 주기 */
+export const INSIGHT_EVERY_MS = 15 * 60_000;
+/** 이 시간 넘게 신호가 없으면 상대 라이브 상태를 끊긴 것으로 본다 (하트비트 2회 + 여유) */
+const PARTNER_STALE_MS = 75_000;
+const LOG_SYNC_EVERY = 10; // 하트비트 10회(5분)마다 기록도 함께 동기화
+
+const PARTNER_KEY = 'link.partner.v1';
+const INSIGHT_KEY = 'link.insight.v1';
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+type EventType = 'live' | 'wait' | 'media' | 'mediaLog' | 'insight' | 'syncRequest';
+
+interface BroadcastMsg {
+  who: string;
+  eventType: EventType | string;
+  data?: unknown;
+}
+
+export interface PartnerState {
+  presence: 'live' | 'wait' | 'unknown';
+  now: NowPlaying | null;
+  log: MediaLogEntry[];
+  /** 마지막으로 상대 신호를 받은 시각 (ISO) */
+  seenAt: string | null;
+}
+
+interface LinkState {
+  connected: boolean;
+  partner: PartnerState;
+  insight: MediaInsight | null;
+  analyzing: boolean;
+  error: string | null;
+  /** 다음 자동 분석 예정 시각 (ms) */
+  nextInsightAt: number | null;
+
+  init: () => void;
+  analyze: (force?: boolean) => Promise<void>;
+}
+
+// ── Internals ─────────────────────────────────────────────────────────────────
+
+let socket: Socket | null = null;
+let started = false;
+
+function emit(eventType: EventType, data: unknown = null) {
+  socket?.emit('message', { key: 'broadcast', who: MY_WHO, eventType, data });
+}
+
+function nowKey(n: NowPlaying | null) {
+  return n ? `${n.serviceId}|${n.title}|${n.playing ? 1 : 0}` : '-';
+}
+
+export function isPartnerStale(p: PartnerState, nowMs = Date.now()): boolean {
+  return !p.seenAt || nowMs - new Date(p.seenAt).getTime() > PARTNER_STALE_MS;
+}
+
+// ── Store ─────────────────────────────────────────────────────────────────────
+
+export const useLinkStore = create<LinkState>((set, get) => {
+  const savePartner = (p: PartnerState) =>
+    AsyncStorage.setItem(PARTNER_KEY, JSON.stringify({ log: p.log })).catch(() => {});
+
+  const touchPartner = (patch: Partial<PartnerState>) => {
+    const partner = { ...get().partner, ...patch, seenAt: new Date().toISOString() };
+    set({ partner });
+    return partner;
+  };
+
+  const adoptInsight = (ins: MediaInsight) => {
+    const cur = get().insight;
+    if (cur && cur.generatedAt >= ins.generatedAt) return;
+    set({ insight: ins, nextInsightAt: Date.now() + INSIGHT_EVERY_MS });
+    AsyncStorage.setItem(INSIGHT_KEY, JSON.stringify(ins)).catch(() => {});
+  };
+
+  const sendSnapshot = (withLog: boolean) => {
+    emit(AppState.currentState === 'active' ? 'live' : 'wait');
+    emit('media', useMediaStore.getState().now);
+    if (withLog) emit('mediaLog', useMediaStore.getState().log.slice(0, 60));
+  };
+
+  const people = (): PersonInput[] => {
+    const me = useMediaStore.getState();
+    const p = get().partner;
+    return [
+      { who: MY_WHO, name: NAMES[MY_WHO], now: me.now, log: me.log },
+      {
+        who: PARTNER_WHO,
+        name: NAMES[PARTNER_WHO],
+        now: isPartnerStale(p) ? null : p.now,
+        log: p.log,
+      },
+    ];
+  };
+
+  return {
+    connected: false,
+    partner: { presence: 'unknown', now: null, log: [], seenAt: null },
+    insight: null,
+    analyzing: false,
+    error: null,
+    nextInsightAt: null,
+
+    init: () => {
+      if (started) return;
+      started = true;
+
+      // 캐시 복원 (상대 기록 · 마지막 분석)
+      Promise.all([AsyncStorage.getItem(PARTNER_KEY), AsyncStorage.getItem(INSIGHT_KEY)])
+        .then(([p, ins]) => {
+          if (p) set({ partner: { ...get().partner, log: JSON.parse(p).log ?? [] } });
+          if (ins) set({ insight: JSON.parse(ins) as MediaInsight });
+        })
+        .catch(() => {})
+        .finally(() => {
+          // 마지막 분석이 15분보다 오래됐으면 곧 한 번 돌린다
+          const last = get().insight?.generatedAt;
+          const due = last ? new Date(last).getTime() + INSIGHT_EVERY_MS : Date.now() + 20_000;
+          set({ nextInsightAt: Math.max(due, Date.now() + 20_000) });
+        });
+
+      socket = io(SOCKET_URL, {
+        transports: ['websocket'],
+        reconnection: true,
+        reconnectionDelay: 2000,
+      });
+
+      socket.on('connect', () => {
+        set({ connected: true });
+        sendSnapshot(true);
+        emit('syncRequest');
+      });
+      socket.on('disconnect', () => set({ connected: false }));
+
+      socket.on('message', (raw: { key: string } & BroadcastMsg) => {
+        if (raw?.key !== 'broadcast' || raw.who !== PARTNER_WHO) return;
+        switch (raw.eventType) {
+          case 'live':
+          case 'wait':
+            touchPartner({ presence: raw.eventType });
+            break;
+          case 'media':
+            touchPartner({ presence: 'live', now: (raw.data as NowPlaying | null) ?? null });
+            break;
+          case 'mediaLog':
+            if (Array.isArray(raw.data)) savePartner(touchPartner({ log: raw.data }));
+            break;
+          case 'insight':
+            if ((raw.data as MediaInsight | null)?.generatedAt)
+              adoptInsight(raw.data as MediaInsight);
+            break;
+          case 'syncRequest':
+            touchPartner({});
+            sendSnapshot(true);
+            if (get().insight) emit('insight', get().insight);
+            break;
+        }
+      });
+
+      // 30초마다 지금 보는 콘텐츠 상태를 서로 갱신
+      let beat = 0;
+      setInterval(() => {
+        beat += 1;
+        sendSnapshot(beat % LOG_SYNC_EVERY === 0);
+      }, LIVE_SYNC_MS);
+
+      // 재생 항목이 바뀌거나 재생/정지가 바뀌면 다음 하트비트를 기다리지 않고 바로 알린다
+      let lastKey = nowKey(useMediaStore.getState().now);
+      useMediaStore.subscribe(s => {
+        const k = nowKey(s.now);
+        if (k !== lastKey) {
+          lastKey = k;
+          emit('media', s.now);
+        }
+      });
+
+      // 15분마다 성향 분석
+      setInterval(() => {
+        const at = get().nextInsightAt;
+        if (at && Date.now() >= at) get().analyze(false);
+      }, 30_000);
+
+      AppState.addEventListener('change', st => {
+        emit(st === 'active' ? 'live' : 'wait');
+        if (st === 'active') emit('syncRequest');
+      });
+    },
+
+    analyze: async (force = false) => {
+      if (get().analyzing) return;
+      set({ nextInsightAt: Date.now() + INSIGHT_EVERY_MS });
+
+      if (!hasClaudeKey) {
+        // 키가 없는 쪽은 상대가 만든 분석을 받아 쓴다
+        emit('syncRequest');
+        return;
+      }
+      const input = people();
+      const hasData = input.some(p => p.log.length > 0 || p.now?.playing);
+      if (!hasData) return;
+      // 지난 분석 이후 달라진 게 없으면 API 를 부르지 않는다
+      if (!force && get().insight?.signature === insightSignature(input)) return;
+
+      set({ analyzing: true, error: null });
+      try {
+        const { insight, usage } = await generateMediaInsight(input);
+        adoptInsight(insight);
+        emit('insight', insight);
+        onInsightUsage(usage);
+      } catch (e) {
+        set({ error: e instanceof Error ? e.message : String(e) });
+      } finally {
+        set({ analyzing: false });
+      }
+    },
+  };
+});

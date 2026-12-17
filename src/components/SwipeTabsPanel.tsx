@@ -23,6 +23,8 @@ export interface SwipeTab {
    * 이 탭이 활성일 땐 페이저 스와이프를 끄고, 상단 탭 바 스와이프/탭으로만 전환한다.
    */
   capturesHorizontalGestures?: boolean;
+  /** 탭 라벨 옆에 붙는 상태 표시(재생 중 이퀄라이저 등). 스스로 스토어를 구독한다. */
+  Badge?: React.ComponentType;
 }
 
 interface Props {
@@ -106,6 +108,7 @@ export default function SwipeTabsPanel({ tabs, initialIndex = 0 }: Props) {
               >
                 {active ? `▸ ${t.label}` : t.label}
               </DecodeText>
+              {t.Badge ? <t.Badge /> : null}
             </TouchableOpacity>
           );
         })}
@@ -149,6 +152,9 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xs,
   },
   tab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     borderWidth: 1,
     borderColor: COLORS.borderDim,
     paddingHorizontal: SPACING.sm,

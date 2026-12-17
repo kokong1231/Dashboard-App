@@ -1,0 +1,291 @@
+import React, { memo, useEffect, useRef, useState } from 'react';
+import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import GlowBox from './GlowBox';
+import PulseText from './PulseText';
+import DecodeText from './DecodeText';
+import EqualizerBars from './EqualizerBars';
+import { COLORS, FONTS, SPACING } from '@/theme';
+import {
+  MEDIA_SERVICES,
+  MediaService,
+  getMediaService,
+  userAgentFor,
+} from '@/constants/mediaServices';
+import { MEDIA_PROBE_JS, parseProbeMessage } from '@/utils/mediaProbe';
+import { formatElapsed } from '@/utils/mediaStats';
+import { useMediaStore } from '@/store/useMediaStore';
+
+const READY_PROGRESS = 0.6;
+const OVERLAY_TIMEOUT_MS = 8000;
+
+// ── Grid ──────────────────────────────────────────────────────────────────────
+
+function ServiceTile({
+  svc,
+  index,
+  onPress,
+}: {
+  svc: MediaService;
+  index: number;
+  onPress: () => void;
+}) {
+  return (
+    <Animated.View entering={FadeInDown.duration(380).delay(60 * index)} style={styles.tileWrap}>
+      <TouchableOpacity style={styles.tile} onPress={onPress} activeOpacity={0.6}>
+        <View style={[styles.tileAccent, { backgroundColor: svc.color }]} />
+        <Text style={[styles.tileGlyph, { textShadowColor: svc.color }]}>{svc.glyph}</Text>
+        <DecodeText style={styles.tileCode} numberOfLines={1} delay={80 * index}>
+          {svc.code}
+        </DecodeText>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
+function ServiceGrid() {
+  const open = useMediaStore(s => s.open);
+  return (
+    <View style={styles.gridRoot}>
+      <Text style={styles.gridPrompt}>{'> SELECT CHANNEL_'}</Text>
+      <View style={styles.grid}>
+        {MEDIA_SERVICES.map((svc, i) => (
+          <ServiceTile key={svc.id} svc={svc} index={i} onPress={() => open(svc.id)} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+// ── On-air strip ──────────────────────────────────────────────────────────────
+
+function Elapsed({ since }: { since: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick(t => t + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return <Text style={styles.airTime}>{formatElapsed(since)}</Text>;
+}
+
+function OnAirStrip() {
+  const now = useMediaStore(s => s.now);
+  if (!now || (!now.playing && !now.title)) return null;
+  const label = [now.title || '(UNTITLED)', now.artist].filter(Boolean).join(' — ');
+  return (
+    <Animated.View entering={FadeIn.duration(300)} style={styles.airStrip}>
+      <EqualizerBars active={now.playing} height={10} />
+      <Text style={[styles.airTag, !now.playing && styles.airTagIdle]}>
+        {now.playing ? 'ON AIR' : 'PAUSED'}
+      </Text>
+      <DecodeText style={styles.airTitle} numberOfLines={1}>
+        {label}
+      </DecodeText>
+      {now.playing && <Elapsed since={now.since} />}
+    </Animated.View>
+  );
+}
+
+// ── Player ────────────────────────────────────────────────────────────────────
+
+function ServicePlayer({ svc }: { svc: MediaService }) {
+  const webRef = useRef<WebView>(null);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const onProbe = useMediaStore(s => s.onProbe);
+  const expanded = useMediaStore(s => s.expanded);
+  const setExpanded = useMediaStore(s => s.setExpanded);
+  const close = useMediaStore(s => s.close);
+
+  useEffect(() => {
+    if (!isLoading) return;
+    const id = setTimeout(() => setIsLoading(false), OVERLAY_TIMEOUT_MS);
+    return () => clearTimeout(id);
+  }, [isLoading]);
+
+  // 하드웨어 뒤로가기: 펼침 해제 → 웹 뒤로가기 순
+  const canGoBackRef = useRef(canGoBack);
+  useEffect(() => {
+    canGoBackRef.current = canGoBack;
+  }, [canGoBack]);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (useMediaStore.getState().expanded) {
+        setExpanded(false);
+        return true;
+      }
+      if (canGoBackRef.current) {
+        webRef.current?.goBack();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [setExpanded]);
+
+  const onMessage = (e: WebViewMessageEvent) => {
+    const msg = parseProbeMessage(e.nativeEvent.data);
+    if (msg) onProbe(svc.id, msg);
+  };
+
+  const controls = (
+    <View style={styles.controls}>
+      <TouchableOpacity disabled={!canGoBack} onPress={() => webRef.current?.goBack()} hitSlop={8}>
+        <Text style={[styles.ctrl, !canGoBack && styles.ctrlDisabled]}>[◀]</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        onPress={() => {
+          setIsLoading(true);
+          webRef.current?.reload();
+        }}
+        hitSlop={8}
+      >
+        <Text style={styles.ctrl}>[↻]</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => setExpanded(!expanded)} hitSlop={8}>
+        <Text style={[styles.ctrl, expanded && styles.ctrlOn]}>{expanded ? '[⤡]' : '[⤢]'}</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={close} hitSlop={8}>
+        <Text style={styles.ctrl}>[▦]</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  return (
+    <GlowBox title={`▶ MEDIA::${svc.code}`} titleRight={controls} style={styles.box} noPadding>
+      <WebView
+        ref={webRef}
+        source={{ uri: svc.url }}
+        userAgent={userAgentFor(svc)}
+        style={styles.webview}
+        javaScriptEnabled
+        domStorageEnabled
+        thirdPartyCookiesEnabled
+        sharedCookiesEnabled
+        allowsInlineMediaPlayback
+        mediaPlaybackRequiresUserAction={false}
+        allowsFullscreenVideo={false}
+        setSupportMultipleWindows={false}
+        nestedScrollEnabled
+        overScrollMode="never"
+        injectedJavaScript={MEDIA_PROBE_JS}
+        onMessage={onMessage}
+        onLoadProgress={e => {
+          if (e.nativeEvent.progress >= READY_PROGRESS) setIsLoading(false);
+        }}
+        onLoadEnd={() => setIsLoading(false)}
+        onNavigationStateChange={(nav: WebViewNavigation) => setCanGoBack(nav.canGoBack)}
+      />
+      <OnAirStrip />
+      {isLoading && (
+        <View style={styles.loadingOverlay} pointerEvents="none">
+          <PulseText style={styles.loading} duration={600}>
+            {`> TUNING IN ${svc.code}...`}
+          </PulseText>
+        </View>
+      )}
+    </GlowBox>
+  );
+}
+
+// ── Root ──────────────────────────────────────────────────────────────────────
+
+function MediaDeckWidget() {
+  const serviceId = useMediaStore(s => s.serviceId);
+  const svc = getMediaService(serviceId);
+
+  if (svc) return <ServicePlayer key={svc.id} svc={svc} />;
+
+  return (
+    <GlowBox title="▶ MEDIA_DECK" titleRight="7 CH" style={styles.box}>
+      <ServiceGrid />
+    </GlowBox>
+  );
+}
+
+export default memo(MediaDeckWidget);
+
+const styles = StyleSheet.create({
+  box: { flex: 1 },
+  webview: { flex: 1, backgroundColor: COLORS.background },
+
+  // grid
+  gridRoot: { flex: 1 },
+  gridPrompt: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.xs,
+    color: COLORS.greenDim,
+    letterSpacing: 1,
+    marginBottom: SPACING.sm,
+  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -3 },
+  tileWrap: { width: '33.333%', padding: 3 },
+  tile: {
+    aspectRatio: 1,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: 'rgba(0,255,65,0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  tileAccent: { position: 'absolute', top: 0, left: 0, right: 0, height: 2, opacity: 0.9 },
+  tileGlyph: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.xl,
+    fontWeight: '700',
+    color: COLORS.glyph,
+    textShadowRadius: 10,
+    textShadowOffset: { width: 0, height: 0 },
+  },
+  tileCode: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.xs - 2,
+    color: COLORS.green,
+    letterSpacing: 1,
+  },
+
+  // controls
+  controls: { flexDirection: 'row', gap: SPACING.sm },
+  ctrl: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.xs,
+    color: COLORS.greenDim,
+    letterSpacing: 1,
+  },
+  ctrlOn: { color: COLORS.greenBright },
+  ctrlDisabled: { color: COLORS.greenFaint },
+
+  // on air
+  airStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 5,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    backgroundColor: 'rgba(0,20,6,0.95)',
+  },
+  airTag: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.xs - 2,
+    fontWeight: '700',
+    color: COLORS.background,
+    backgroundColor: COLORS.greenBright,
+    paddingHorizontal: 4,
+    letterSpacing: 1,
+  },
+  airTagIdle: { backgroundColor: COLORS.amber },
+  airTitle: { flex: 1, fontFamily: FONTS.mono, fontSize: FONTS.sizes.xs, color: COLORS.white },
+  airTime: { fontFamily: FONTS.mono, fontSize: FONTS.sizes.xs, color: COLORS.greenDim },
+
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.85)',
+  },
+  loading: { fontFamily: FONTS.mono, color: COLORS.amber, fontSize: FONTS.sizes.sm },
+});

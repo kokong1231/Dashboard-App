@@ -7,13 +7,16 @@ import { useNotionStore } from '@/store/useNotionStore';
 import { useGitStore } from '@/store/useGitStore';
 import { useClaudeStore } from '@/store/useClaudeStore';
 import { useTechBriefStore } from '@/store/useTechBriefStore';
+import { useMediaStore } from '@/store/useMediaStore';
+import { useLinkStore } from '@/store/useLinkStore';
 import MatrixBackground from '@/components/MatrixBackground';
 import HeaderBar from '@/components/HeaderBar';
 import ScanBeam from '@/components/ScanBeam';
 import GlitchView from '@/components/GlitchView';
 import DigitalReveal from '@/components/DigitalReveal';
 import WeatherWidget from '@/components/WeatherWidget';
-import YouTubeMusicWidget from '@/components/YouTubeMusicWidget';
+import MediaDeckWidget from '@/components/MediaDeckWidget';
+import EqualizerBars from '@/components/EqualizerBars';
 import SwipeTabsPanel, { SwipeTab } from '@/components/SwipeTabsPanel';
 import CalendarWidget from '@/components/CalendarWidget';
 import NotionWidget from '@/components/NotionWidget';
@@ -25,15 +28,22 @@ import { COLORS, SPACING } from '@/theme';
 import { useInterval } from '@/hooks/useInterval';
 import { useHourlyBrief } from '@/hooks/useHourlyBrief';
 
-// 좌측 상단 패널: 날씨 ↔ YouTube Music 스와이프 탭
+// 탭 라벨 옆 재생 표시 — 날씨 탭을 보고 있어도 미디어가 재생 중인지 알 수 있다
+function MediaTabBadge() {
+  const playing = useMediaStore(s => !!s.now?.playing);
+  return playing ? <EqualizerBars active height={9} bars={3} /> : null;
+}
+
+// 좌측 상단 패널: 날씨 ↔ 미디어 덱 스와이프 탭
 const LEFT_TOP_TABS: SwipeTab[] = [
   { key: 'weather', label: 'WEATHER', render: () => <WeatherWidget /> },
   {
-    key: 'ytmusic',
-    label: 'YT_MUSIC',
-    render: () => <YouTubeMusicWidget />,
+    key: 'media',
+    label: 'MEDIA',
+    render: () => <MediaDeckWidget />,
     lazy: true,
     capturesHorizontalGestures: true,
+    Badge: MediaTabBadge,
   },
 ];
 
@@ -46,6 +56,10 @@ export default function DashboardScreen() {
   const gitActions       = useGitStore(s => s.actions);
   const fetchClaude      = useClaudeStore(s => s.fetch);
   const initTechBrief    = useTechBriefStore(s => s.init);
+  const hydrateMedia     = useMediaStore(s => s.hydrate);
+  const initLink         = useLinkStore(s => s.init);
+  // 미디어 덱을 펼치면 좌측 컬럼만 남기고 나머지를 숨긴다 (WebView 는 다시 마운트되지 않는다)
+  const expanded         = useMediaStore(s => s.expanded);
 
   // Adaptive polling interval: 10s when a run is in-progress, 30s otherwise
   const hasRunning = gitActions.some(a => a.status === 'in_progress');
@@ -60,6 +74,7 @@ export default function DashboardScreen() {
     loadGitActions();
     fetchClaude();
     initTechBrief();
+    hydrateMedia().finally(initLink);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -95,19 +110,25 @@ export default function DashboardScreen() {
 
         <View style={styles.columns}>
           {/* Left: Weather + Calendar */}
-          <Animated.View entering={SlideInLeft.duration(600).delay(200)} style={styles.colLeft}>
+          <Animated.View
+            entering={SlideInLeft.duration(600).delay(200)}
+            style={[styles.colLeft, expanded && styles.colFull]}
+          >
             <View style={styles.leftStack}>
               <GlitchView style={styles.weatherArea} seed={1}>
                 <SwipeTabsPanel tabs={LEFT_TOP_TABS} />
               </GlitchView>
-              <GlitchView style={styles.calendarArea} seed={2}>
+              <GlitchView style={[styles.calendarArea, expanded && styles.hidden]} seed={2}>
                 <CalendarWidget />
               </GlitchView>
             </View>
           </Animated.View>
 
           {/* Center: Notion (top) + Tech Brief (bottom) */}
-          <Animated.View entering={FadeInUp.duration(600).delay(400)} style={styles.colCenter}>
+          <Animated.View
+            entering={FadeInUp.duration(600).delay(400)}
+            style={[styles.colCenter, expanded && styles.hidden]}
+          >
             <View style={styles.centerStack}>
               <GlitchView style={styles.notionArea} seed={3}>
                 <NotionWidget />
@@ -119,7 +140,10 @@ export default function DashboardScreen() {
           </Animated.View>
 
           {/* Right: News + SysMonitor */}
-          <Animated.View entering={SlideInRight.duration(600).delay(200)} style={styles.colRight}>
+          <Animated.View
+            entering={SlideInRight.duration(600).delay(200)}
+            style={[styles.colRight, expanded && styles.hidden]}
+          >
             <View style={styles.rightStack}>
               <GlitchView style={styles.newsArea} seed={5}>
                 <NewsWidget />
@@ -160,6 +184,8 @@ const styles = StyleSheet.create({
   colLeft: { flex: 22 },
   colCenter: { flex: 38 },
   colRight: { flex: 28 },
+  colFull: { flex: 1 },
+  hidden: { display: 'none' },
 
   // Left column stack
   leftStack: { flex: 1, gap: SPACING.xs },
