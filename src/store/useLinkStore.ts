@@ -29,6 +29,10 @@ export const INSIGHT_EVERY_MS = 15 * 60_000;
 /** 이 시간 넘게 신호가 없으면 상대 라이브 상태를 끊긴 것으로 본다 (하트비트 2회 + 여유) */
 const PARTNER_STALE_MS = 75_000;
 const LOG_SYNC_EVERY = 10; // 하트비트 10회(5분)마다 기록도 함께 동기화
+/** 재생 중인 미디어가 바뀐 뒤 이 시간 동안 그대로면 그 미디어로 다시 분석한다 */
+export const MEDIA_SETTLE_MS = 15_000;
+/** 새 분석이 끝내 오지 않으면 '분석 중' 표시를 거두는 시간 (키가 없는 쪽 · 실패 대비) */
+const PENDING_MAX_MS = 90_000;
 
 const PARTNER_KEY = 'link.partner.v1';
 const INSIGHT_KEY = 'link.insight.v1';
@@ -59,6 +63,8 @@ interface LinkState {
   error: string | null;
   /** 다음 자동 분석 예정 시각 (ms) */
   nextInsightAt: number | null;
+  /** 재생 미디어가 바뀌어 새 분석을 기다리는 사람 → 바뀐 시각 (ms) */
+  pending: Record<string, number>;
 
   init: () => void;
   analyze: (force?: boolean) => Promise<void>;
@@ -77,6 +83,11 @@ function nowKey(n: NowPlaying | null) {
   return n ? `${n.serviceId}|${n.title}|${n.playing ? 1 : 0}` : '-';
 }
 
+/** 분석 대상이 바뀌었는지 보는 키 — 재생/일시정지 전환은 같은 미디어로 본다 */
+function mediaKey(n: NowPlaying | null) {
+  return n?.title ? `${n.serviceId}|${n.title}` : '-';
+}
+
 export function isPartnerStale(p: PartnerState, nowMs = Date.now()): boolean {
   return !p.seenAt || nowMs - new Date(p.seenAt).getTime() > PARTNER_STALE_MS;
 }
@@ -93,11 +104,55 @@ export const useLinkStore = create<LinkState>((set, get) => {
     return partner;
   };
 
+  // 미디어가 바뀐 시각보다 나중에 시작된 분석이 오면 그 사람의 '분석 중' 을 거둔다
+  const settlePending = (beforeMs: number) => {
+    const left = Object.fromEntries(
+      Object.entries(get().pending).filter(([, at]) => at > beforeMs),
+    );
+    set({ pending: left });
+  };
+
   const adoptInsight = (ins: MediaInsight) => {
     const cur = get().insight;
     if (cur && cur.generatedAt >= ins.generatedAt) return;
     set({ insight: ins, nextInsightAt: Date.now() + INSIGHT_EVERY_MS });
+    settlePending(new Date(ins.startedAt ?? ins.generatedAt).getTime());
     AsyncStorage.setItem(INSIGHT_KEY, JSON.stringify(ins)).catch(() => {});
+  };
+
+  // ── 재생 미디어 변경 → '분석 중' → 15초 유지되면 재분석 ──
+  const lastMedia: Record<string, string | undefined> = {};
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  const expireTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+
+  const scheduleSettle = () => {
+    if (settleTimer) clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      if (Object.keys(get().pending).length === 0) return;
+      // 다른 분석이 돌고 있으면 끝난 뒤 다시 시도
+      if (get().analyzing) return scheduleSettle();
+      get().analyze(true);
+    }, MEDIA_SETTLE_MS);
+  };
+
+  const onMediaChange = (who: string, now: NowPlaying | null) => {
+    const key = mediaKey(now);
+    const prev = lastMedia[who];
+    lastMedia[who] = key;
+    // 처음 받은 값은 기준점으로만 쓴다
+    if (prev === undefined || prev === key) return;
+    const at = Date.now();
+    set({ pending: { ...get().pending, [who]: at } });
+    clearTimeout(expireTimers[who]);
+    expireTimers[who] = setTimeout(() => {
+      if (get().pending[who] === at) {
+        const rest = { ...get().pending };
+        delete rest[who];
+        set({ pending: rest });
+      }
+    }, PENDING_MAX_MS);
+    scheduleSettle();
   };
 
   const sendSnapshot = (withLog: boolean) => {
@@ -127,6 +182,7 @@ export const useLinkStore = create<LinkState>((set, get) => {
     analyzing: false,
     error: null,
     nextInsightAt: null,
+    pending: {},
 
     init: () => {
       if (started) return;
@@ -166,9 +222,12 @@ export const useLinkStore = create<LinkState>((set, get) => {
           case 'wait':
             touchPartner({ presence: raw.eventType });
             break;
-          case 'media':
-            touchPartner({ presence: 'live', now: (raw.data as NowPlaying | null) ?? null });
+          case 'media': {
+            const now = (raw.data as NowPlaying | null) ?? null;
+            touchPartner({ presence: 'live', now });
+            onMediaChange(PARTNER_WHO, now);
             break;
+          }
           case 'mediaLog':
             if (Array.isArray(raw.data)) savePartner(touchPartner({ log: raw.data }));
             break;
@@ -193,11 +252,13 @@ export const useLinkStore = create<LinkState>((set, get) => {
 
       // 재생 항목이 바뀌거나 재생/정지가 바뀌면 다음 하트비트를 기다리지 않고 바로 알린다
       let lastKey = nowKey(useMediaStore.getState().now);
+      lastMedia[MY_WHO] = mediaKey(useMediaStore.getState().now);
       useMediaStore.subscribe(s => {
         const k = nowKey(s.now);
         if (k !== lastKey) {
           lastKey = k;
           emit('media', s.now);
+          onMediaChange(MY_WHO, s.now);
         }
       });
 
@@ -224,18 +285,25 @@ export const useLinkStore = create<LinkState>((set, get) => {
       }
       const input = people();
       const hasData = input.some(p => p.log.length > 0 || p.now?.playing);
-      if (!hasData) return;
+      if (!hasData) {
+        settlePending(Date.now());
+        return;
+      }
       // 지난 분석 이후 달라진 게 없으면 API 를 부르지 않는다
       if (!force && get().insight?.signature === insightSignature(input)) return;
 
+      const startedAt = Date.now();
       set({ analyzing: true, error: null });
       try {
         const { insight, usage } = await generateMediaInsight(input);
-        adoptInsight(insight);
-        emit('insight', insight);
+        const stamped = { ...insight, startedAt: new Date(startedAt).toISOString() };
+        adoptInsight(stamped);
+        emit('insight', stamped);
         onInsightUsage(usage);
       } catch (e) {
         set({ error: e instanceof Error ? e.message : String(e) });
+        // 실패하면 이번 분석이 맡았던 '분석 중' 은 거둔다 (이후 변경분은 남김)
+        settlePending(startedAt);
       } finally {
         set({ analyzing: false });
       }

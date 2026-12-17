@@ -31,6 +31,8 @@ export interface MediaInsight {
   people: PersonInsight[];
   together: string;
   generatedAt: string;
+  /** 분석을 시작한 시각 — 이 시각 이전의 미디어 변경까지 반영된 분석이다 */
+  startedAt?: string;
   /** 분석에 쓴 데이터 지문 — 같으면 다시 분석하지 않는다 */
   signature: string;
   model: string;
