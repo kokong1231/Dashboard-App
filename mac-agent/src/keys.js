@@ -14,6 +14,15 @@ const MOD_ORDER = ['ctrl', 'opt', 'shift', 'cmd'];
 
 const escapeAs = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
+/** 저장용 키 정규화. 지원하지 않는 키면 한국어 에러 문자열을 던진다. @param {string} key @returns {string} */
+export function normalizeKey(key) {
+  if (key === ' ') return 'space';
+  const lower = key.toLowerCase();
+  if ([...lower].length === 1) return lower;
+  if (Object.hasOwn(SPECIAL_KEYS, lower)) return lower;
+  throw new Error(`지원하지 않는 키입니다: ${key}`);
+}
+
 /** @param {{ key: string, modifiers: string[] }} spec */
 export function buildKeystrokeScript({ key, modifiers }) {
   const mods = (modifiers ?? []).map((m) => {

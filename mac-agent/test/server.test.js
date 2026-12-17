@@ -150,11 +150,11 @@ test('status.running 은 실행 중 app 버튼 id 만', async () => {
   assert.equal(r.json.version, cfg.version);
 });
 
-test('없는 버튼 id 는 404 unknown_button', async () => {
+test('없는 버튼 id 는 404 버튼 구성이 바뀌었습니다', async () => {
   const auth = await pair();
   const r = await req('POST', '/api/buttons/zzz/run', { headers: auth });
   assert.equal(r.status, 404);
-  assert.deepEqual(r.json, { ok: false, error: 'unknown_button' });
+  assert.deepEqual(r.json, { ok: false, error: '버튼 구성이 바뀌었습니다' });
 });
 
 test('actions 실패는 200 으로 그대로 전달', async () => {

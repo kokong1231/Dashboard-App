@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { LABEL, buildPlist } from './plist.js';
 
@@ -21,7 +22,18 @@ execFileSync('launchctl', ['bootstrap', domain, plistPath], { stdio: 'inherit' }
 
 console.log(`설치 완료: ${plistPath}`);
 console.log(`로그: ${logDir}`);
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ port, host: '127.0.0.1' });
+    sock.once('connect', () => { sock.destroy(); resolve(true); });
+    sock.once('error', () => { sock.destroy(); resolve(false); });
+  });
+}
+
 if (!process.env.OHSDECK_NO_OPEN) {
-  const port = process.env.OHSDECK_PORT || 7337;
+  const port = Number(process.env.OHSDECK_PORT || 7337);
+  for (let i = 0; i < 15 && !(await portOpen(port)); i++) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
   execFileSync('open', [`http://localhost:${port}`]);
 }

@@ -75,3 +75,17 @@ test('empty button fails', async () => {
   const r = await actions.run({ slot: 0, id: 'a', type: 'empty', label: '' });
   assert.equal(r.ok, false);
 });
+
+test('automation denial maps to automation message', async () => {
+  for (const msg of ['execution error: (-1743)', 'Not authorized to send Apple events to System Events.']) {
+    const { actions } = fake({ sendKeys: async () => { throw new Error(msg); } });
+    const r = await actions.run({ slot: 0, id: 'a', type: 'shortcut', label: 'S', shortcut: { key: 't', modifiers: [] } });
+    assert.deepEqual(r, { ok: false, error: '자동화 권한이 필요합니다' });
+  }
+});
+
+test('empty error message gets generic text', async () => {
+  const { actions } = fake({ openBundle: async () => { throw new Error('  '); } });
+  const r = await actions.run({ slot: 0, id: 'a', type: 'app', label: 'X', app: { bundleId: 'com.x', name: 'X', path: '/x' } });
+  assert.deepEqual(r, { ok: false, error: '실행하지 못했습니다' });
+});

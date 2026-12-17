@@ -149,7 +149,7 @@ export function createServer({ store, pairing, mac, actions, iconDir, port, remo
 
   async function runButton(res, id) {
     const b = findButton(id);
-    if (!b) return send(res, 404, { ok: false, error: 'unknown_button' });
+    if (!b) return send(res, 404, { ok: false, error: '버튼 구성이 바뀌었습니다' });
     return send(res, 200, await actions.run(b));
   }
 

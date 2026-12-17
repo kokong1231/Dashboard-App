@@ -3,6 +3,7 @@
 const TARGET_WAIT_MS = 1500;
 const POLL_MS = 100;
 const PERMISSION_RE = /1002|not allowed/i;
+const AUTOMATION_RE = /-1743|not authorized to send apple events/i;
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -49,7 +50,8 @@ export function createActions({ mac, sleep = realSleep, now = Date.now }) {
       } catch (e) {
         const msg = String(e?.stderr || e?.message || e);
         if (PERMISSION_RE.test(msg)) return { ok: false, error: '손쉬운 사용 권한이 필요합니다' };
-        return { ok: false, error: msg.trim() };
+        if (AUTOMATION_RE.test(msg)) return { ok: false, error: '자동화 권한이 필요합니다' };
+        return { ok: false, error: msg.trim() || '실행하지 못했습니다' };
       }
     },
   };

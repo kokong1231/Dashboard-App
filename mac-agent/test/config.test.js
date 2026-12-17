@@ -104,3 +104,17 @@ test('불러올 때 형식이 맞지 않는 devices 항목은 버린다', () => 
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(cfg));
   assert.deepEqual(loadConfig().devices, [good]);
 });
+
+test('validateButtons: shortcut key 정규화/검증', () => {
+  const mk = (key) => {
+    const b = validButtons();
+    b[1] = { slot: 1, id: 'a', type: 'shortcut', label: 's', shortcut: { key, modifiers: ['cmd'] } };
+    return validateButtons(b);
+  };
+  assert.equal(mk('T').buttons[1].shortcut.key, 't');
+  assert.equal(mk(' ').buttons[1].shortcut.key, 'space');
+  assert.equal(mk('Escape').buttons[1].shortcut.key, 'escape');
+  const bad = mk('enter');
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /지원하지 않는 키입니다: enter/);
+});

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { normalizeKey } from './keys.js';
 
 export const SLOT_COUNT = 8;
 export const DEFAULT_PORT = 7337;
@@ -127,7 +128,13 @@ function validateButton(b, i) {
     if (!isObj(s) || !isStr(s.key) || !s.key) return `${i}번 칸 shortcut.key 가 필요합니다`;
     const mods = s.modifiers ?? [];
     if (!Array.isArray(mods) || !mods.every((m) => MODIFIERS.includes(m))) return `${i}번 칸 modifiers 가 올바르지 않습니다`;
-    out.shortcut = { key: s.key, modifiers: mods };
+    let key;
+    try {
+      key = normalizeKey(s.key);
+    } catch (e) {
+      return `${i}번 칸 ${e.message}`;
+    }
+    out.shortcut = { key, modifiers: mods };
     if (isStr(s.targetBundleId) && s.targetBundleId) out.shortcut.targetBundleId = s.targetBundleId;
     if (isStr(s.targetName) && s.targetName) out.shortcut.targetName = s.targetName;
   } else if (type === 'url') {

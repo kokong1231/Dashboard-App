@@ -21,13 +21,15 @@ export function createDeckApi(host: string, token?: string) {
       const res = await client.post<{ ok: boolean; error?: string }>(
         `/api/buttons/${encodeURIComponent(id)}/run`,
         undefined,
-        { validateStatus: s => s === 200 || s === 404 },
+        { validateStatus: s => s === 200 || s === 404, timeout: 8000 },
       );
       return res.data;
     },
-    iconSource(id: string): { uri: string; headers: Record<string, string> } {
+    iconSource(id: string, version?: string): { uri: string; headers: Record<string, string> } {
       return {
-        uri: `http://${host}/api/icons/${encodeURIComponent(id)}.png`,
+        uri: `http://${host}/api/icons/${encodeURIComponent(id)}.png${
+          version ? `?v=${encodeURIComponent(version)}` : ''
+        }`,
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       };
     },

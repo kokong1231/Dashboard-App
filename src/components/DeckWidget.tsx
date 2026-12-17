@@ -29,7 +29,7 @@ export function DeckTabBadge() {
 function PairForm() {
   const pair = useDeckStore(s => s.pair);
   const lastError = useDeckStore(s => s.lastError);
-  const [host, setHost] = useState('');
+  const [host, setHost] = useState(useDeckStore.getState().host ?? '');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
@@ -86,20 +86,23 @@ interface CellProps {
   live: boolean;
   accessibility: boolean;
   dim: boolean;
+  version: string | undefined;
   onPress: (b: DeckButton) => void;
 }
 
-function Cell({ button, flash, live, accessibility, dim, onPress }: CellProps) {
+function Cell({ button, flash, live, accessibility, dim, version, onPress }: CellProps) {
   const host = useDeckStore(s => s.host);
   const token = useDeckStore(s => s.token);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const iconKey = `${button?.id}:${version}`;
 
   if (!button || button.type === 'empty') {
     return <View style={[styles.cell, styles.cellEmpty]} />;
   }
 
   const icon =
-    button.type === 'app' && button.hasIcon && host
-      ? createDeckApi(host, token ?? undefined).iconSource(button.id)
+    button.type === 'app' && button.hasIcon && host && failedKey !== iconKey
+      ? createDeckApi(host, token ?? undefined).iconSource(button.id, version)
       : null;
 
   return (
@@ -115,7 +118,12 @@ function Cell({ button, flash, live, accessibility, dim, onPress }: CellProps) {
     >
       {button.type === 'app' &&
         (icon ? (
-          <Image source={icon} style={styles.icon} resizeMode="contain" />
+          <Image
+            source={icon}
+            style={styles.icon}
+            resizeMode="contain"
+            onError={() => setFailedKey(iconKey)}
+          />
         ) : (
           <Text style={styles.glyph}>▣</Text>
         ))}
@@ -286,6 +294,7 @@ export default function DeckWidget() {
                     live={!!b && running.includes(b.id)}
                     accessibility={accessibility}
                     dim={offline}
+                    version={deck?.version}
                     onPress={onPress}
                   />
                 ))}
