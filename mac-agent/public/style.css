@@ -25,7 +25,7 @@ h2 { font-size: 14px; margin: 0 0 10px; letter-spacing: 0.1em; }
 .warn { color: var(--amber); }
 .err { color: var(--red); }
 
-button, input, select {
+button, input, select, textarea {
   font: inherit;
   color: var(--g);
   background: #000;
@@ -34,7 +34,7 @@ button, input, select {
   border-radius: 0;
 }
 input[type=checkbox] { accent-color: var(--g); }
-input:focus, select:focus, button:focus-visible { outline: 1px solid var(--g); }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 1px solid var(--g); }
 button { cursor: pointer; }
 button:hover:not(:disabled) { background: rgba(0, 255, 65, 0.12); border-color: var(--g); }
 button:disabled { opacity: 0.4; cursor: default; }
@@ -68,4 +68,16 @@ button.rec { color: var(--amber); border-color: var(--amber); }
 .picked img { width: 28px; height: 28px; }
 footer { display: flex; gap: 14px; align-items: center; padding-bottom: 30px; }
 #status { min-height: 1.5em; }
-@media (max-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.tab { padding: 3px 12px; color: var(--dimg); }
+.tab.sel { color: var(--g); border-color: var(--g); box-shadow: 0 0 6px var(--line); }
+.tab .mark { color: var(--amber); }
+.tab.add { border-style: dashed; }
+.pagebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.pagebar .k { width: auto; }
+.pagebar .k2 { color: var(--dimg); }
+.pagebar .pname { width: 140px; }
+.cell[draggable=true] { cursor: grab; }
+.drop { border-color: var(--amber) !important; box-shadow: 0 0 8px rgba(255, 176, 0, 0.5); }
+.field.top { align-items: flex-start; }
+.field textarea { flex: 1; min-width: 160px; resize: vertical; padding: 6px 10px; }

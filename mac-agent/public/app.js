@@ -1,5 +1,5 @@
-'use strict';
 // Mac Deck 설정 페이지. 데이터는 전부 textContent / value 로만 DOM 에 넣는다.
+import { addPage, COL_OPTIONS, MAX_PAGES, movePage, moveToPage, NAME_MAX, resizePage, ROW_OPTIONS, swapCells } from '/pages.js';
 
 const SPECIAL_KEYS = ['return', 'tab', 'space', 'delete', 'escape', 'left', 'right', 'down', 'up',
   'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11', 'f12'];
@@ -7,7 +7,8 @@ const EVENT_KEYS = { Enter: 'return', Tab: 'tab', ' ': 'space', Backspace: 'dele
   ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'down', ArrowUp: 'up' };
 const MODS = [['cmd', '⌘ Command'], ['shift', '⇧ Shift'], ['opt', '⌥ Option'], ['ctrl', '⌃ Control']];
 const MOD_SYMBOL = { ctrl: '⌃', opt: '⌥', shift: '⇧', cmd: '⌘' };
-const TYPE_LABEL = { empty: '비움', app: '앱', shortcut: '단축키', url: '사이트' };
+const TYPE_LABEL = { empty: '비움', app: '앱', shortcut: '단축키', url: '사이트', text: '텍스트 붙여넣기' };
+const TEXT_MAX = 2000;
 const APP_SHOWN = 60;
 
 const $ = (id) => document.getElementById(id);
@@ -42,9 +43,12 @@ async function api(method, path, body) {
   return { ok: res.ok, status: res.status, json };
 }
 
-/** @type {any[]} 서버에 저장된 버튼 */ let saved = [];
-/** @type {any[]} 편집 중인 버튼 */ let draft = [];
-let selected = 0;
+/** @type {any[]} 서버에 저장된 페이지 */ let saved = [];
+/** @type {any[]} 편집 중인 페이지 */ let draft = [];
+let cur = 0; // 편집 중인 페이지 위치
+let selected = 0; // 그 페이지 안 칸 위치
+let deleteArmed = false; // 페이지 삭제 확인 중
+/** @type {{ page: number, index: number } | null} */ let dragFrom = null;
 let apps = null; // 앱 목록 (처음 필요할 때 불러온다)
 let appsError = '';
 let appQuery = '';
@@ -55,15 +59,28 @@ let connError = false;
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 /** 종류별로 필요한 필드만 남긴 저장용 버튼. */
-function clean(b) {
-  const out = { slot: b.slot, id: b.id, type: b.type, label: b.label.trim() };
+function clean(b, slot) {
+  if (!b) return null;
+  const out = { slot, id: b.id, type: b.type, label: b.label.trim() };
   if (b.type === 'app') out.app = b.app;
   if (b.type === 'shortcut') out.shortcut = b.shortcut;
   if (b.type === 'url') out.url = b.url;
+  if (b.type === 'text') out.text = b.text;
   return out;
 }
-const isDirty = (i) => JSON.stringify(clean(draft[i])) !== JSON.stringify(clean(saved[i]));
-const anyDirty = () => draft.some((_, i) => isDirty(i));
+const cleanPage = (p) => ({ id: p.id, name: p.name.trim(), rows: p.rows, cols: p.cols, buttons: p.buttons.map(clean) });
+const page = () => draft[cur];
+const button = () => page().buttons[selected];
+const savedPage = (id) => saved.find((p) => p.id === id);
+function isDirty(pi, i) {
+  const sp = savedPage(draft[pi].id);
+  return JSON.stringify(clean(draft[pi].buttons[i], i)) !== JSON.stringify(clean(sp && sp.buttons[i], i));
+}
+const isPageDirty = (pi) => {
+  const sp = savedPage(draft[pi].id);
+  return !sp || JSON.stringify(cleanPage(draft[pi])) !== JSON.stringify(cleanPage(sp));
+};
+const anyDirty = () => JSON.stringify(draft.map(cleanPage)) !== JSON.stringify(saved.map(cleanPage));
 
 const errText = (r) => (r.status === 0 ? '에이전트에 연결할 수 없습니다' : (r.json && r.json.error) || String(r.status));
 
@@ -126,10 +143,9 @@ async function refresh() {
     renderInfo(r.json);
     if (connError) { connError = false; setStatus(''); }
     if (!saved.length) {
-      saved = clone(r.json.buttons);
-      draft = clone(r.json.buttons);
-      renderGrid();
-      renderEditor();
+      saved = clone(r.json.pages);
+      draft = clone(r.json.pages);
+      renderAll();
     }
   } catch {
     connError = true;
@@ -143,19 +159,142 @@ function iconUrl(bundleId) {
   return `/settings/apps/icon?bundleId=${encodeURIComponent(bundleId)}`;
 }
 
+function renderAll() {
+  renderTabs();
+  renderPageBar();
+  renderGrid();
+  renderEditor();
+}
+
+function selectPage(pi) {
+  stopRecording();
+  cur = pi;
+  selected = 0;
+  deleteArmed = false;
+  renderAll();
+}
+
+function clearDrop() {
+  document.querySelectorAll('.drop').forEach((el) => el.classList.remove('drop'));
+}
+
+// ---------- 페이지 탭 ----------
+
+function renderTabs() {
+  const tabs = $('tabs');
+  tabs.replaceChildren(...draft.map((p, pi) => h('button', {
+    class: `tab${pi === cur ? ' sel' : ''}`,
+    title: '칸을 여기로 끌어 놓으면 이 페이지의 첫 빈 칸으로 옮깁니다',
+    onclick: () => selectPage(pi),
+    ondragover: (e) => {
+      if (!dragFrom || dragFrom.page === pi) return;
+      e.preventDefault();
+      e.currentTarget.classList.add('drop');
+    },
+    ondragleave: (e) => e.currentTarget.classList.remove('drop'),
+    ondrop: (e) => {
+      e.preventDefault();
+      clearDrop();
+      if (!dragFrom || dragFrom.page === pi) return;
+      const from = draft[dragFrom.page];
+      const r = moveToPage(from, dragFrom.index, draft[pi]);
+      dragFrom = null;
+      if (!r.ok) return setStatus(r.error, 'err');
+      setStatus(`"${draft[pi].name}" 페이지 ${r.index + 1}번 칸으로 옮겼습니다 (저장 필요)`, 'warn');
+      renderAll();
+    },
+  },
+  isPageDirty(pi) ? h('span', { class: 'mark', title: '저장 안 됨' }, '● ') : null,
+  p.name || String(pi + 1))),
+  h('button', { class: 'tab add', disabled: draft.length >= MAX_PAGES, onclick: () => {
+    const r = addPage(draft);
+    if (!r.ok) return setStatus(r.error, 'err');
+    selectPage(draft.length - 1);
+  } }, '+ 페이지'));
+}
+
+function renderPageBar() {
+  const bar = $('pagebar');
+  const p = page();
+  const sizeSel = (opts, value, onpick) => h('select', { onchange: (e) => onpick(Number(e.target.value)) },
+    opts.map((n) => h('option', { value: n, selected: n === value }, String(n))));
+  const resize = (rows, cols) => {
+    const r = resizePage(p, rows, cols);
+    if (!r.ok) setStatus(r.error, 'err');
+    else selected = Math.min(selected, p.buttons.length - 1);
+    renderAll();
+  };
+  const move = (dir) => {
+    cur = movePage(draft, cur, dir);
+    renderTabs();
+    renderPageBar();
+  };
+  const del = deleteArmed
+    ? [h('button', { class: 'danger', onclick: () => {
+      draft.splice(cur, 1);
+      selectPage(Math.min(cur, draft.length - 1));
+    } }, `"${p.name}" 페이지 삭제`), h('button', { onclick: () => { deleteArmed = false; renderPageBar(); } }, '취소')]
+    : [h('button', { class: 'danger', disabled: draft.length <= 1, title: draft.length <= 1 ? '마지막 페이지는 지울 수 없습니다' : '',
+      onclick: () => { deleteArmed = true; renderPageBar(); } }, '페이지 삭제')];
+  bar.replaceChildren(
+    h('label', { class: 'k' }, '이름'),
+    h('input', { type: 'text', class: 'pname', value: p.name, maxlength: NAME_MAX, placeholder: String(cur + 1),
+      oninput: (e) => { p.name = e.target.value; renderTabs(); } }),
+    h('label', { class: 'k2' }, '행'), sizeSel(ROW_OPTIONS, p.rows, (rows) => resize(rows, p.cols)),
+    h('label', { class: 'k2' }, '열'), sizeSel(COL_OPTIONS, p.cols, (cols) => resize(p.rows, cols)),
+    h('button', { disabled: cur === 0, title: '왼쪽으로', onclick: () => move(-1) }, '◀'),
+    h('button', { disabled: cur === draft.length - 1, title: '오른쪽으로', onclick: () => move(1) }, '▶'),
+    ...del);
+}
+
+// ---------- 칸 목록 ----------
+
+function cellSub(b) {
+  if (b.type === 'shortcut') return shortcutText(b.shortcut);
+  if (b.type === 'url') return b.url;
+  if (b.type === 'text') return b.text && b.text.text ? `¶ ${b.text.text.split('\n')[0]}` : '¶';
+  return TYPE_LABEL[b.type];
+}
+
 function renderGrid() {
   const grid = $('grid');
-  grid.replaceChildren(...draft.map((b, i) => {
-    const sub = b.type === 'shortcut' ? shortcutText(b.shortcut) : b.type === 'url' ? b.url : TYPE_LABEL[b.type];
-    return h('button', {
-      class: `cell${i === selected ? ' sel' : ''}${b.type === 'empty' ? ' empty' : ''}`,
-      onclick: () => { stopRecording(); selected = i; renderGrid(); renderEditor(); },
+  const p = page();
+  grid.style.gridTemplateColumns = `repeat(${p.cols}, 1fr)`;
+  grid.replaceChildren(...p.buttons.map((b, i) => h('button', {
+    class: `cell${i === selected ? ' sel' : ''}${b.type === 'empty' ? ' empty' : ''}`,
+    draggable: 'true',
+    onclick: () => { stopRecording(); selected = i; renderGrid(); renderEditor(); },
+    ondragstart: (e) => {
+      dragFrom = { page: cur, index: i };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(i));
     },
-    isDirty(i) ? h('span', { class: 'mark', title: '저장 안 됨' }, '●') : null,
-    b.type === 'app' && b.app ? h('img', { src: iconUrl(b.app.bundleId), alt: '' }) : null,
-    h('span', { class: 'name' }, b.label || (b.type === 'empty' ? `${i + 1}` : TYPE_LABEL[b.type])),
-    h('span', { class: 'sub' }, sub || ''));
-  }));
+    ondragend: () => { dragFrom = null; clearDrop(); },
+    ondragover: (e) => {
+      if (!dragFrom || dragFrom.page !== cur || dragFrom.index === i) return;
+      e.preventDefault();
+      e.currentTarget.classList.add('drop');
+    },
+    ondragleave: (e) => e.currentTarget.classList.remove('drop'),
+    ondrop: (e) => {
+      e.preventDefault();
+      clearDrop();
+      if (!dragFrom || dragFrom.page !== cur) return;
+      const from = dragFrom.index;
+      dragFrom = null;
+      if (from === i) return;
+      swapCells(p, from, i);
+      if (selected === from) selected = i;
+      else if (selected === i) selected = from;
+      renderTabs();
+      renderGrid();
+      renderEditor();
+    },
+  },
+  isDirty(cur, i) ? h('span', { class: 'mark', title: '저장 안 됨' }, '●') : null,
+  b.type === 'app' && b.app ? h('img', { src: iconUrl(b.app.bundleId), alt: '', draggable: 'false' }) : null,
+  h('span', { class: 'name' }, b.label || (b.type === 'empty' ? `${i + 1}` : TYPE_LABEL[b.type])),
+  h('span', { class: 'sub' }, cellSub(b) || ''))));
 }
 
 // ---------- 칸 편집 ----------
@@ -173,15 +312,16 @@ async function loadApps() {
 }
 
 function update(fn) {
-  fn(draft[selected]);
+  fn(button());
+  renderTabs();
   renderGrid();
 }
 
 function renderEditor() {
-  const b = draft[selected];
+  const b = button();
   if (!b) return;
   const ed = $('editor');
-  ed.replaceChildren(h('h2', null, `${selected + 1}번 칸`));
+  ed.replaceChildren(h('h2', null, `${page().name || cur + 1} 페이지 · ${selected + 1}번 칸`));
 
   const typeSel = h('select', { onchange: (e) => {
     stopRecording();
@@ -189,6 +329,7 @@ function renderEditor() {
       x.type = e.target.value;
       if (x.type === 'shortcut' && !x.shortcut) x.shortcut = { key: '', modifiers: [] };
       if (x.type === 'url' && x.url == null) x.url = '';
+      if (x.type === 'text' && !x.text) x.text = { text: '' };
     });
     renderEditor();
   } }, Object.entries(TYPE_LABEL).map(([v, t]) => h('option', { value: v, selected: b.type === v }, t)));
@@ -204,6 +345,7 @@ function renderEditor() {
 
   if (b.type === 'app') ed.append(appPicker(b));
   if (b.type === 'shortcut') ed.append(shortcutEditor(b));
+  if (b.type === 'text') ed.append(textEditor(b));
   if (b.type === 'url') {
     ed.append(h('div', { class: 'field' }, h('label', { class: 'k' }, 'URL'),
       h('input', { type: 'url', value: b.url || '', placeholder: 'https://example.com', oninput: (e) => update((x) => { x.url = e.target.value; }) })));
@@ -211,7 +353,7 @@ function renderEditor() {
 
   ed.append(h('div', { class: 'field' }, h('label', { class: 'k' }, ''),
     h('button', { onclick: runNow }, '지금 실행'),
-    isDirty(selected) ? h('span', { class: 'warn' }, '저장 안 된 변경이 있어 저장 후 실행합니다') : null));
+    anyDirty() ? h('span', { class: 'warn' }, '저장 안 된 변경이 있어 저장 후 실행합니다') : null));
 }
 
 function appPicker(b) {
@@ -310,24 +452,44 @@ function shortcutEditor(b) {
   box.append(h('div', { class: 'field' }, h('label', { class: 'k' }, '키'),
     h('input', { type: 'text', value: sc.key, list: 'specialKeys', maxlength: 8, placeholder: '문자 1개 또는 return, tab, f1 ...', oninput: (e) => {
       update((x) => { x.shortcut.key = e.target.value; });
-      shown.textContent = shortcutText(draft[selected].shortcut) || '지정 안 됨';
+      shown.textContent = shortcutText(button().shortcut) || '지정 안 됨';
     } }),
   h('datalist', { id: 'specialKeys' }, SPECIAL_KEYS.map((k) => h('option', { value: k })))));
 
+  box.append(targetField(b.shortcut, (x) => x.shortcut));
+  return box;
+}
+
+/** 대상 앱 선택 (단축키·텍스트 공용). spec 은 targetBundleId/targetName 을 가진 객체, pick 은 편집 중인 칸에서 그 객체를 꺼낸다. */
+function targetField(spec, pick) {
   const targetSel = h('select', { onchange: (e) => {
     const a = (apps || []).find((x) => x.bundleId === e.target.value);
     update((x) => {
-      if (a) { x.shortcut.targetBundleId = a.bundleId; x.shortcut.targetName = a.name; }
-      else { delete x.shortcut.targetBundleId; delete x.shortcut.targetName; }
+      const t = pick(x);
+      if (a) { t.targetBundleId = a.bundleId; t.targetName = a.name; }
+      else { delete t.targetBundleId; delete t.targetName; }
     });
   } }, h('option', { value: '' }, '(지정 안 함 — 현재 앞에 있는 앱)'));
   const list = apps || [];
-  if (sc.targetBundleId && !list.some((a) => a.bundleId === sc.targetBundleId)) {
-    targetSel.append(h('option', { value: sc.targetBundleId, selected: true }, sc.targetName || sc.targetBundleId));
+  if (spec.targetBundleId && !list.some((a) => a.bundleId === spec.targetBundleId)) {
+    targetSel.append(h('option', { value: spec.targetBundleId, selected: true }, spec.targetName || spec.targetBundleId));
   }
-  for (const a of list) targetSel.append(h('option', { value: a.bundleId, selected: a.bundleId === sc.targetBundleId }, a.name));
-  box.append(h('div', { class: 'field' }, h('label', { class: 'k' }, '대상 앱'), targetSel));
+  for (const a of list) targetSel.append(h('option', { value: a.bundleId, selected: a.bundleId === spec.targetBundleId }, a.name));
   if (!apps) loadApps();
+  return h('div', { class: 'field' }, h('label', { class: 'k' }, '대상 앱'), targetSel);
+}
+
+function textEditor(b) {
+  const box = h('div', null);
+  const count = h('span', { class: 'dim' }, `${[...b.text.text].length} / ${TEXT_MAX}`);
+  box.append(h('div', { class: 'field top' }, h('label', { class: 'k' }, '붙여넣을 글'),
+    h('textarea', { rows: 5, maxlength: TEXT_MAX, placeholder: '버튼을 누르면 이 글이 붙여넣어집니다 (여러 줄 가능)', oninput: (e) => {
+      update((x) => { x.text.text = e.target.value; });
+      count.textContent = `${[...e.target.value].length} / ${TEXT_MAX}`;
+    } }, b.text.text)));
+  box.append(h('div', { class: 'field' }, h('label', { class: 'k' }, ''), count,
+    h('span', { class: 'dim' }, '클립보드를 잠깐 빌려 ⌘V 로 붙여넣고, 이전 텍스트 클립보드는 되돌립니다')));
+  box.append(targetField(b.text, (x) => x.text));
   return box;
 }
 
@@ -335,7 +497,7 @@ function shortcutEditor(b) {
 
 async function save() {
   setStatus('저장 중...');
-  const r = await api('PUT', '/settings/buttons', draft.map(clean));
+  const r = await api('PUT', '/settings/pages', draft.map(cleanPage));
   if (!r.ok) {
     setStatus(`저장 실패: ${errText(r)}`, 'err');
     return false;
@@ -345,16 +507,20 @@ async function save() {
     setStatus(`저장됐지만 상태를 다시 읽지 못했습니다: ${errText(st)}`, 'warn');
     return true;
   }
-  saved = clone(st.json.buttons);
-  draft = clone(st.json.buttons);
-  renderGrid();
-  renderEditor();
+  const curId = page().id;
+  saved = clone(st.json.pages);
+  draft = clone(st.json.pages);
+  const pi = draft.findIndex((p) => p.id === curId);
+  cur = pi >= 0 ? pi : Math.min(cur, draft.length - 1);
+  selected = Math.min(selected, page().buttons.length - 1);
+  deleteArmed = false;
+  renderAll();
   setStatus('저장됨', 'ok');
   return true;
 }
 
 async function runNow() {
-  const id = draft[selected].id;
+  const id = button().id;
   if (anyDirty() && !(await save())) return;
   const r = await api('POST', `/settings/buttons/${encodeURIComponent(id)}/run`);
   if (r.ok && r.json && r.json.ok) setStatus('실행했습니다', 'ok');

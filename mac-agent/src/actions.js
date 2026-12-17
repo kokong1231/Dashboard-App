@@ -19,6 +19,14 @@ export function createActions({ mac, sleep = realSleep, now = Date.now }) {
     }
   }
 
+  /** 대상 앱을 앞으로 가져온다. 실패하면 오류 결과, 성공하면 null. */
+  async function focusTarget(bundleId, name) {
+    if (!bundleId) return null;
+    await mac.openBundle(bundleId);
+    if (await waitFront(bundleId)) return null;
+    return { ok: false, error: `${name ?? bundleId} 앱을 앞으로 가져오지 못했습니다` };
+  }
+
   async function exec(button) {
     switch (button.type) {
       case 'app':
@@ -29,13 +37,16 @@ export function createActions({ mac, sleep = realSleep, now = Date.now }) {
         return { ok: true };
       case 'shortcut': {
         const sc = button.shortcut;
-        if (sc.targetBundleId) {
-          await mac.openBundle(sc.targetBundleId);
-          if (!(await waitFront(sc.targetBundleId))) {
-            return { ok: false, error: `${sc.targetName ?? sc.targetBundleId} 앱을 앞으로 가져오지 못했습니다` };
-          }
-        }
+        const fail = await focusTarget(sc.targetBundleId, sc.targetName);
+        if (fail) return fail;
         await mac.sendKeys(sc);
+        return { ok: true };
+      }
+      case 'text': {
+        const t = button.text;
+        const fail = await focusTarget(t.targetBundleId, t.targetName);
+        if (fail) return fail;
+        await mac.pasteText(t.text);
         return { ok: true };
       }
       default:

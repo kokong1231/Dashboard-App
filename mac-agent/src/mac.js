@@ -1,5 +1,5 @@
 // The only module that touches macOS. All processes via execFile (no shell).
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -11,6 +11,22 @@ const OSA_TIMEOUT = 5000;
 const APP_DIRS = ['/Applications', '/Applications/Utilities', '/System/Applications', '/System/Applications/Utilities', path.join(homedir(), 'Applications')];
 const APPS_TTL = 60_000;
 const RUNNING_TTL = 2000;
+const PASTE_SETTLE_MS = 400;
+// launchd 로 뜨면 LANG 이 없어 pbcopy/pbpaste 가 한글을 깨뜨리므로 UTF-8 을 명시한다
+const UTF8_ENV = () => ({ ...process.env, LANG: 'en_US.UTF-8', LC_CTYPE: 'en_US.UTF-8' });
+
+/** 셸 없이 프로세스를 띄워 input 을 stdin 으로 넘긴다. */
+function pipeIn(cmd, args, input, opts = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { ...opts, stdio: ['pipe', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (c) => { stderr += c; });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(stderr.trim() || `${cmd} exited ${code}`))));
+    child.stdin.end(input, 'utf8');
+  });
+}
+const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const PANES = {
   accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
@@ -43,8 +59,11 @@ function run(argv) {
   if (!png.writeToFileAtomically(argv[1], true)) throw new Error('icon write failed');
 }`;
 
-/** @param {typeof execFileAsync} run */
-export function createMac(run = execFileAsync) {
+/**
+ * @param {typeof execFileAsync} run
+ * @param {{ pipe?: typeof pipeIn, sleep?: (ms: number) => Promise<void> }} [deps]
+ */
+export function createMac(run = execFileAsync, { pipe = pipeIn, sleep = realSleep } = {}) {
   const osa = async (args) => (await run('osascript', args, { timeout: OSA_TIMEOUT })).stdout.trim();
   const jxa = (script, argv = []) => osa(['-l', 'JavaScript', '-e', script, ...argv]);
 
@@ -73,6 +92,23 @@ export function createMac(run = execFileAsync) {
     async openBundle(bundleId) { await run('open', ['-b', bundleId]); },
     async openUrl(url) { await run('open', [url]); },
     async sendKeys(spec) { await osa(['-e', buildKeystrokeScript(spec)]); },
+
+    /**
+     * 클립보드를 거쳐 텍스트를 붙여넣는다. 이전 클립보드가 텍스트였으면 되돌리고,
+     * 비었거나 텍스트가 아니었으면(pbpaste 결과가 빈 문자열) 붙여넣은 텍스트를 그대로 둔다.
+     */
+    async pasteText(text) {
+      const env = UTF8_ENV();
+      let prev = '';
+      try { prev = (await run('pbpaste', [], { env })).stdout; } catch { /* 읽지 못하면 되돌리지 않는다 */ }
+      await pipe('pbcopy', [], text, { env });
+      try {
+        await osa(['-e', buildKeystrokeScript({ key: 'v', modifiers: ['cmd'] })]);
+        await sleep(PASTE_SETTLE_MS);
+      } finally {
+        if (prev) await pipe('pbcopy', [], prev, { env }).catch(() => {});
+      }
+    },
 
     async runningBundleIds() {
       if (Date.now() - running.at < RUNNING_TTL) return running.value;

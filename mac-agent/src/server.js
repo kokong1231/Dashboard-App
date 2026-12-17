@@ -4,11 +4,12 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateButtons } from './config.js';
+import { allButtons, validatePages } from './config.js';
 import { keysLabel } from './keys.js';
 import { isLoopback, isPrivate } from './netguard.js';
 
-const MAX_BODY = 64 * 1024;
+// 텍스트 버튼(최대 2000자)이 여러 페이지에 있어도 들어가도록 넉넉히 잡는다
+const MAX_BODY = 512 * 1024;
 const PERM_TTL = 5000;
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const PLACEHOLDER = '<!doctype html><meta charset="utf-8"><title>Mac Deck</title><p>설정 페이지 준비 중</p>';
@@ -16,6 +17,7 @@ const PLACEHOLDER = '<!doctype html><meta charset="utf-8"><title>Mac Deck</title
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/pages.js': ['pages.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
 
@@ -92,7 +94,7 @@ export function createServer({ store, pairing, mac, actions, iconDir, port, remo
     return file;
   }
 
-  const findButton = (id) => store.get().buttons.find((b) => b.id === id);
+  const findButton = (id) => allButtons(store.get()).find((b) => b.id === id);
 
   async function sendIcon(res, bundleId) {
     const file = await iconFor(bundleId);
@@ -119,13 +121,19 @@ export function createServer({ store, pairing, mac, actions, iconDir, port, remo
     if (p === '/api/deck' && method === 'GET') {
       return send(res, 200, {
         version: cfg.version,
-        buttons: cfg.buttons.map((b) => ({
-          slot: b.slot,
-          id: b.id,
-          type: b.type,
-          label: b.label,
-          ...(b.type === 'shortcut' ? { keysLabel: keysLabel(b.shortcut) } : {}),
-          hasIcon: b.type === 'app',
+        pages: cfg.pages.map((pg) => ({
+          id: pg.id,
+          name: pg.name,
+          rows: pg.rows,
+          cols: pg.cols,
+          buttons: pg.buttons.map((b) => ({
+            slot: b.slot,
+            id: b.id,
+            type: b.type,
+            label: b.label,
+            ...(b.type === 'shortcut' ? { keysLabel: keysLabel(b.shortcut) } : {}),
+            hasIcon: b.type === 'app',
+          })),
         })),
       });
     }
@@ -134,7 +142,7 @@ export function createServer({ store, pairing, mac, actions, iconDir, port, remo
       try {
         ids = await mac.runningBundleIds();
       } catch { /* 빈 목록 */ }
-      const running = cfg.buttons.filter((b) => b.type === 'app' && ids.includes(b.app.bundleId)).map((b) => b.id);
+      const running = allButtons(cfg).filter((b) => b.type === 'app' && ids.includes(b.app.bundleId)).map((b) => b.id);
       return send(res, 200, { version: cfg.version, running, accessibility: await accessibility() });
     }
     // 덱에서 Mac 의 설정 페이지를 바로 띄운다 — 고정된 localhost 주소만 연다 (요청 값은 쓰지 않음)
@@ -187,13 +195,13 @@ export function createServer({ store, pairing, mac, actions, iconDir, port, remo
         pairing: pairing.currentCode(),
         devices: pairing.list(),
         permissions: await permissions(),
-        buttons: cfg.buttons,
+        pages: cfg.pages,
       });
     }
-    if (p === '/settings/buttons' && method === 'PUT') {
-      const v = validateButtons(await readJson(req));
+    if (p === '/settings/pages' && method === 'PUT') {
+      const v = validatePages(await readJson(req));
       if (!v.ok) return send(res, 400, { error: v.error });
-      const saved = store.save({ ...store.get(), buttons: v.buttons });
+      const saved = store.save({ ...store.get(), pages: v.pages });
       return send(res, 200, { version: saved.version });
     }
     if (p === '/settings/apps' && method === 'GET') return send(res, 200, await mac.listApplications());
