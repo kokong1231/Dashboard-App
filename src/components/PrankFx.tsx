@@ -11,7 +11,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { FONTS } from '@/theme';
-import { PrankEffect, TRANSFORM_KINDS } from '@/prank/prankTypes';
+import { PrankEffect, PrankPlan, TRANSFORM_KINDS } from '@/prank/prankTypes';
+import { SceneOverlay, useSceneTransform } from './PrankScene';
 import { usePrankStore } from '@/store/usePrankStore';
 
 // ── 장난 효과 ────────────────────────────────────────────────────────────────
@@ -329,6 +330,44 @@ export const PrankOverlay = memo(function PrankOverlay({
   );
 });
 
+// ── 장난 한 편 = 정해진 효과(예비 장난) + Claude 가 그린 장면 ───────────────
+
+/** 섹션 내용물 비틀기 — 장면이 있으면 장면의 transform, 없으면 정해진 효과 */
+export function usePlanTransform(
+  plan: PrankPlan | null,
+  amt: SharedValue<number>,
+  w: number,
+  h: number,
+) {
+  const scene = plan?.scene ?? null;
+  const fx = usePrankTransform(scene ? null : plan?.effects ?? null, amt);
+  const sc = useSceneTransform(scene, amt, w, h);
+  return scene ? sc : fx;
+}
+
+export function PlanOverlay({
+  plan,
+  amt,
+  w,
+  h,
+  seed,
+}: {
+  plan: PrankPlan;
+  amt: SharedValue<number>;
+  w: number;
+  h: number;
+  seed: number;
+}) {
+  return (
+    <>
+      {plan.effects.length > 0 && (
+        <PrankOverlay effects={plan.effects} amt={amt} w={w} h={h} seed={seed} />
+      )}
+      {plan.scene && <SceneOverlay scene={plan.scene} amt={amt} w={w} h={h} seed={seed} />}
+    </>
+  );
+}
+
 // ── 실제 섹션에 거는 래퍼 ────────────────────────────────────────────────────
 
 /**
@@ -341,8 +380,7 @@ function PrankSection({ seed, children }: { seed: number; children: React.ReactN
   const fixMs = usePrankStore(s => s.inc.fixMs);
   const amt = useSharedValue(0);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const effects = plan?.effects ?? null;
-  const transform = usePrankTransform(effects, amt);
+  const transform = usePlanTransform(plan, amt, size.w, size.h);
 
   const active = !!plan && phase !== 'idle' && phase !== 'arrive';
   useEffect(() => {
@@ -352,7 +390,12 @@ function PrankSection({ seed, children }: { seed: number; children: React.ReactN
       return;
     }
     if (phase === 'pranking') {
-      amt.set(withTiming(1, { duration: 1600, easing: Easing.out(Easing.back(1.4)) }));
+      // 그린 장면은 요소가 차례로 펼쳐지도록 천천히
+      amt.set(
+        plan.scene
+          ? withTiming(1, { duration: 3600, easing: Easing.inOut(Easing.quad) })
+          : withTiming(1, { duration: 1600, easing: Easing.out(Easing.back(1.4)) }),
+      );
     } else if (phase === 'leave' || phase === 'pranked') {
       amt.set(withTiming(1, { duration: 200 }));
     } else if (phase === 'fixing') {
@@ -378,9 +421,9 @@ function PrankSection({ seed, children }: { seed: number; children: React.ReactN
   return (
     <View style={styles.fill} onLayout={onLayout}>
       <Animated.View style={[styles.fill, transform]}>{children}</Animated.View>
-      {active && effects && (
+      {active && plan && (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <PrankOverlay effects={effects} amt={amt} w={size.w} h={size.h} seed={seed} />
+          <PlanOverlay plan={plan} amt={amt} w={size.w} h={size.h} seed={seed} />
         </View>
       )}
     </View>
