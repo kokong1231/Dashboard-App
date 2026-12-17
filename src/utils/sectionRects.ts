@@ -15,9 +15,9 @@ export const sectionRects = new Map<number, SectionRect>();
 
 const APP_START = Date.now();
 /** 마지막으로 들른 뒤 이만큼 지나면 쌓이기 시작 */
-export const DUST_START_MS = 5 * 60_000;
+export const DUST_START_MS = 3 * 60_000;
 /** 이만큼 지나면 가장 많이 쌓인 상태 */
-export const DUST_FULL_MS = 40 * 60_000;
+export const DUST_FULL_MS = 10 * 60_000;
 
 const lastVisit = new Map<number, number>();
 
