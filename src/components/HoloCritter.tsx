@@ -1,12 +1,11 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
   FadeIn,
   FadeOut,
   SharedValue,
-  ZoomIn,
   useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
@@ -24,6 +23,7 @@ import {
   SectionRect,
   sectionRects,
 } from '@/utils/sectionRects';
+import { DiagLevel, DiagLine, runDiagnostics, summarize } from '@/utils/diagnostics';
 
 // ── 도트 스프라이트 ───────────────────────────────────────────────────────────
 // 후드를 푹 눌러쓴 동그란 머리. 몸 없이 머리만 홀로그램으로 투사된다. 16×16 픽셀, 한 픽셀 = P dp.
@@ -163,14 +163,23 @@ const BANDS: [number, number][] = [
 const EYE_ROW = 8;
 const EYES_X = [5, 9];
 
+interface EyeVals {
+  eye: SharedValue<number>;
+  blink: SharedValue<number>;
+  /** -1..1 좌우 시선 (점검할 때 훑어본다) */
+  lookX: SharedValue<number>;
+  /** 0..1 아래로 내려다보기 (노트북 화면) */
+  lookDown: SharedValue<number>;
+}
+
 function EyeGlow({
   eye,
   blink,
+  lookX,
+  lookDown,
   clk,
   glitch,
-}: {
-  eye: SharedValue<number>;
-  blink: SharedValue<number>;
+}: EyeVals & {
   clk: SharedValue<number>;
   glitch: SharedValue<number>;
 }) {
@@ -181,7 +190,12 @@ function EyeGlow({
     const cut = rnd(k, 60) < glitch.value * 0.6 ? 0.25 : 1;
     return {
       opacity: eye.value * breathe * cut,
-      transform: [{ scaleY: 1 - blink.value * 0.8 }],
+      transform: [
+        { translateX: lookX.value * P },
+        { translateY: lookDown.value * 1.5 },
+        // 내려다볼 땐 눈을 가늘게 뜬다
+        { scaleY: (1 - blink.value * 0.8) * (1 - lookDown.value * 0.3) },
+      ],
     };
   });
   return (
@@ -205,12 +219,12 @@ const Band = memo(function Band({
   glitch,
   eye,
   blink,
-}: {
+  lookX,
+  lookDown,
+}: EyeVals & {
   from: number;
   to: number;
   tipsB: SharedValue<number>;
-  eye: SharedValue<number>;
-  blink: SharedValue<number>;
   index: number;
   clk: SharedValue<number>;
   glitch: SharedValue<number>;
@@ -234,7 +248,14 @@ const Band = memo(function Band({
       ))}
       <Pixels pts={STRINGS.filter(inBand)} />
       {EYE_ROW >= from && EYE_ROW < to && (
-        <EyeGlow eye={eye} blink={blink} clk={clk} glitch={glitch} />
+        <EyeGlow
+          eye={eye}
+          blink={blink}
+          lookX={lookX}
+          lookDown={lookDown}
+          clk={clk}
+          glitch={glitch}
+        />
       )}
       {to > 15 && (
         <>
@@ -334,24 +355,25 @@ function Bit({
 // ── 패치 연출 ────────────────────────────────────────────────────────────────
 
 const LAPTOP_P = 2;
-const LID = '.o' + 'l'.repeat(12) + 'o.';
+// 캐릭터 쪽을 향해 펼친 노트북을 뒤에서 본 모습 — 우리에겐 뚜껑 뒷면과 받침 뒤끝만 보이고,
+// 화면 빛은 뚜껑 위로 새어 나와 캐릭터 얼굴을 비춘다.
 const LAPTOP = [
+  '..' + 'o'.repeat(12) + '..',
+  '..oh' + 'm'.repeat(9) + 'o..',
+  '.oh' + 'm'.repeat(11) + 'o.',
+  '.o' + 'm'.repeat(5) + 'll' + 'm'.repeat(5) + 'o.',
+  '.o' + 'm'.repeat(5) + 'll' + 'm'.repeat(5) + 'o.',
+  '.o' + 'm'.repeat(12) + 'o.',
   '.' + 'o'.repeat(14) + '.',
-  LID,
-  LID,
-  '.o' + 'l'.repeat(5) + 'gg' + 'l'.repeat(5) + 'o.',
-  '.o' + 'l'.repeat(5) + 'gg' + 'l'.repeat(5) + 'o.',
-  LID,
-  LID,
-  'o'.repeat(16),
-  'o' + 'b'.repeat(14) + 'o',
+  'o' + 'd'.repeat(14) + 'o',
   '.' + 'o'.repeat(14) + '.',
 ];
 const LAPTOP_PAL: Record<string, string> = {
   o: '#39ff14',
-  l: 'rgba(0, 45, 20, 0.92)',
-  g: '#00ffff',
-  b: 'rgba(0, 120, 50, 0.9)',
+  m: 'rgba(28, 78, 48, 0.96)', // 뚜껑 뒷면
+  h: 'rgba(120, 220, 160, 0.7)', // 뒷면 반사광
+  l: 'rgba(140, 255, 180, 0.35)', // 뒷면 로고 (빛나지 않음)
+  d: 'rgba(0, 40, 18, 0.95)', // 받침 뒤끝
 };
 
 function LaptopRow({ row, y }: { row: string; y: number }) {
@@ -397,23 +419,49 @@ function CodeBit({ index, flow }: { index: number; flow: SharedValue<number> }) 
   return <Animated.Text style={[styles.codeBit, style]}>{CODE_BITS[index]}</Animated.Text>;
 }
 
-/** 머리 앞에 펼친 노트북 — 다다닥 타이핑으로 흔들리고 화면 빛이 얼굴에 비친다 */
+/** 뚜껑 위로 새어 나오는 화면 빛 — 위로 갈수록 넓고 옅게, 화면 내용에 따라 깜빡인다 */
+function ScreenLeak({ clk }: { clk: SharedValue<number> }) {
+  const style = useAnimatedStyle(() => {
+    const k = Math.floor(clk.value * 180);
+    return { opacity: 0.6 + rnd(k, 43) * 0.4 };
+  });
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, style]} pointerEvents="none">
+      {[0, 1].map(i => {
+        const w = 24 + i * 4;
+        return (
+          <View
+            key={i}
+            style={[
+              styles.leak,
+              {
+                top: -2 - i * 2.5,
+                width: w,
+                left: (16 * LAPTOP_P - w) / 2,
+                opacity: 0.4 - i * 0.22,
+              },
+            ]}
+          />
+        );
+      })}
+    </Animated.View>
+  );
+}
+
+/** 머리 앞에 캐릭터 쪽으로 펼친 노트북 — 다다닥 타이핑으로 흔들리고 화면 빛이 얼굴에 비친다 */
 function Laptop({ clk, flow }: { clk: SharedValue<number>; flow: SharedValue<number> }) {
   const typing = useAnimatedStyle(() => {
     const k = Math.floor(clk.value * 360);
     return { transform: [{ translateY: k % 2 }, { translateX: rnd(k, 40) > 0.8 ? 0.6 : 0 }] };
   });
-  const logo = useAnimatedStyle(() => {
-    const k = Math.floor(clk.value * 180);
-    return { opacity: 0.5 + rnd(k, 41) * 0.5 };
-  });
   return (
     <Animated.View
-      entering={ZoomIn.springify().damping(14)}
+      entering={FadeIn.duration(160)}
       exiting={FadeOut.duration(200)}
       style={styles.laptop}
       pointerEvents="none"
     >
+      <ScreenLeak clk={clk} />
       {CODE_BITS.map((_, i) => (
         <CodeBit key={i} index={i} flow={flow} />
       ))}
@@ -421,59 +469,184 @@ function Laptop({ clk, flow }: { clk: SharedValue<number>; flow: SharedValue<num
         {LAPTOP.map((r, y) => (
           <LaptopRow key={y} row={r} y={y} />
         ))}
-        <Animated.View style={[styles.logoGlow, logo]} />
       </Animated.View>
     </Animated.View>
   );
 }
 
-/** 얼굴에 비친 화면 빛 */
+/** 턱 아래에서 비쳐 오르는 화면 빛 */
 function ScreenGlow({ clk }: { clk: SharedValue<number> }) {
   const style = useAnimatedStyle(() => {
     const k = Math.floor(clk.value * 180);
-    return { opacity: 0.12 + rnd(k, 42) * 0.18 };
+    return { opacity: 0.15 + rnd(k, 42) * 0.2 };
   });
   return <Animated.View style={[styles.screenGlow, style]} pointerEvents="none" />;
 }
 
-// ── 보호막 ───────────────────────────────────────────────────────────────────
+// ── 점검 로그 ────────────────────────────────────────────────────────────────
+// 누르면 앱 연결·구동 상태를 훑는 간이 분석 로그가 한 줄씩 찍힌다.
 
-const SHIELD = 78;
+const DIAG_W = 232;
+const DIAG_W_WIDE = 290;
+const DIAG_STEP = 110;
+const DIAG_HOLD = 5500;
+const SCREEN_W = Dimensions.get('window').width;
+const LEVEL_COLOR: Record<DiagLevel, string> = {
+  ok: COLORS.greenBright,
+  warn: COLORS.amber,
+  err: COLORS.red,
+};
+const LEVEL_MARK: Record<DiagLevel, string> = { ok: '✓', warn: '!', err: '✗' };
+const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
-/** 터치하면 육각 보호막이 탁 펼쳐져 튕겨내고 사라진다 */
-function Shield() {
-  const s = useSharedValue(0.5);
-  const o = useSharedValue(0);
-  const ring = useSharedValue(0);
-  const scan = useSharedValue(0);
+function DiagPanel({
+  lines,
+  x,
+  y,
+  originX,
+  clk,
+  onTap,
+  onClose,
+}: {
+  lines: DiagLine[];
+  x: SharedValue<number>;
+  y: SharedValue<number>;
+  originX: number;
+  clk: SharedValue<number>;
+  /** 패널을 누를 때마다 — 자동으로 닫히는 시간을 늦춘다 */
+  onTap: () => void;
+  onClose: () => void;
+}) {
+  const [shown, setShown] = useState(0);
+  const [explain, setExplain] = useState(false);
   useEffect(() => {
-    s.set(withSpring(1, { damping: 9, stiffness: 220 }));
-    o.set(
-      withSequence(
-        withTiming(1, { duration: 90 }),
-        withDelay(950, withTiming(0, { duration: 380 })),
-      ),
-    );
-    ring.set(withTiming(1, { duration: 520, easing: Easing.out(Easing.quad) }));
-    scan.set(withRepeat(withTiming(1, { duration: 420, easing: Easing.linear }), 3, false));
-  }, [s, o, ring, scan]);
-  const bubble = useAnimatedStyle(() => ({ opacity: o.value, transform: [{ scale: s.value }] }));
-  const ripple = useAnimatedStyle(() => ({
-    opacity: (1 - ring.value) * 0.9,
-    transform: [{ scale: 1 + ring.value * 0.7 }],
+    const id = setInterval(() => {
+      setShown(n => {
+        if (n > lines.length) clearInterval(id);
+        return Math.min(n + 1, lines.length + 1);
+      });
+    }, DIAG_STEP);
+    return () => clearInterval(id);
+  }, [lines]);
+  const done = shown > lines.length;
+  const sum = summarize(lines);
+  const issues = lines.filter(l => l.level !== 'ok');
+  const width = explain ? DIAG_W_WIDE : DIAG_W;
+
+  const flick = useSharedValue(0);
+  const scan = useSharedValue(0);
+  const panelH = useSharedValue(0);
+  const panelW = useSharedValue(DIAG_W);
+  useEffect(() => {
+    flick.set(withTiming(1, { duration: 300, easing: Easing.linear }));
+    scan.set(withRepeat(withTiming(1, { duration: 700, easing: Easing.linear }), -1, false));
+    return () => cancelAnimation(scan);
+  }, [flick, scan]);
+
+  // 화면 전환 때도 홀로그램처럼 짧게 지직
+  const reflick = () => {
+    flick.set(0);
+    flick.set(withTiming(1, { duration: 260, easing: Easing.linear }));
+  };
+
+  const panelStyle = useAnimatedStyle(() => {
+    // 캐릭터 머리 위, 화면 밖으로 나가지 않게 좌우를 맞춘다
+    const w = panelW.value;
+    let left = x.value + (SPRITE_W - w) / 2;
+    const abs = left + originX;
+    if (abs < 6) left += 6 - abs;
+    else if (abs + w > SCREEN_W - 6) left -= abs + w - (SCREEN_W - 6);
+    const top = Math.max(4, y.value - panelH.value - 10);
+    let opacity: number;
+    let jitter = 0;
+    if (flick.value < 1) {
+      const k = Math.floor(flick.value * 9);
+      const on = rnd(k, 90) > 0.35 || flick.value > 0.8;
+      opacity = on ? 0.6 + flick.value * 0.35 : 0.12;
+      jitter = on && flick.value < 0.8 ? (rnd(k, 91) - 0.5) * 6 : 0;
+    } else {
+      const k = Math.floor(clk.value * 180);
+      const g = rnd(k, 92) < 0.02;
+      opacity = g ? 0.6 : 0.95 + rnd(k, 93) * 0.05;
+      jitter = g ? (rnd(k, 94) - 0.5) * 4 : 0;
+    }
+    return {
+      opacity: panelH.value > 0 ? opacity : 0,
+      transform: [{ translateX: left + jitter }, { translateY: top }],
+    };
+  });
+  const scanStyle = useAnimatedStyle(() => ({
+    opacity: done ? 0 : 0.5,
+    transform: [{ translateY: scan.value * panelH.value }],
   }));
-  const line = useAnimatedStyle(() => ({ transform: [{ translateY: scan.value * SHIELD }] }));
+
+  const onPress = () => {
+    onTap();
+    if (!done) return;
+    // 문제가 없으면 닫고, 있으면 요약 ↔ 상세 설명을 오간다
+    if (issues.length === 0) return onClose();
+    setExplain(e => !e);
+    reflick();
+  };
+
   return (
-    <View style={styles.shieldSlot} pointerEvents="none">
-      <Animated.View style={[styles.shield, styles.shieldRipple, ripple]} />
-      <Animated.View style={[styles.shield, bubble]}>
-        <View style={styles.shieldInner} />
-        <Animated.View style={[styles.shieldScan, line]} />
-        <Text style={[styles.hex, { top: 10, left: 18 }]}>⬡</Text>
-        <Text style={[styles.hex, { top: 30, left: 48 }]}>⬡</Text>
-        <Text style={[styles.hex, { top: 50, left: 22 }]}>⬡</Text>
-      </Animated.View>
-    </View>
+    <Animated.View
+      exiting={FadeOut.duration(160)}
+      style={[styles.diag, { width }, panelStyle]}
+      onLayout={e => {
+        panelH.set(e.nativeEvent.layout.height);
+        panelW.set(e.nativeEvent.layout.width);
+      }}
+    >
+      <Pressable onPress={onPress} style={styles.diagInner}>
+        {explain ? (
+          <>
+            <View style={styles.diagHead}>
+              <Text style={styles.diagCmd}>{'> diag --explain'}</Text>
+              <Text style={styles.diagCmd}>{`${issues.length} issue${
+                issues.length > 1 ? 's' : ''
+              }`}</Text>
+            </View>
+            {issues.map(l => (
+              <View key={l.label} style={styles.diagExplain}>
+                <Text style={[styles.diagExplainHead, { color: LEVEL_COLOR[l.level] }]}>
+                  {`${LEVEL_MARK[l.level]} ${l.label} · ${l.value}`}
+                </Text>
+                <Text style={styles.diagExplainText} numberOfLines={4}>
+                  {l.detail ?? '상세 정보가 없어요.'}
+                </Text>
+              </View>
+            ))}
+            <Text style={styles.diagHint}>▸ 탭: 요약으로</Text>
+          </>
+        ) : (
+          <>
+            <View style={styles.diagHead}>
+              <Text style={styles.diagCmd}>{'> diag --quick'}</Text>
+              <Text style={styles.diagCmd}>{done ? 'done' : SPIN[shown % SPIN.length]}</Text>
+            </View>
+            {lines.slice(0, shown).map(l => (
+              <View key={l.label} style={styles.diagRow}>
+                <Text style={styles.diagLabel}>{l.label}</Text>
+                <Text numberOfLines={1} style={[styles.diagValue, { color: LEVEL_COLOR[l.level] }]}>
+                  {l.value}
+                </Text>
+                <Text style={[styles.diagMark, { color: LEVEL_COLOR[l.level] }]}>
+                  {LEVEL_MARK[l.level]}
+                </Text>
+              </View>
+            ))}
+            {done && (
+              <View style={[styles.diagFoot, { borderTopColor: LEVEL_COLOR[sum.level] }]}>
+                <Text style={[styles.diagSum, { color: LEVEL_COLOR[sum.level] }]}>{sum.text}</Text>
+                {issues.length > 0 && <Text style={styles.diagHint}>▸ 탭: 상세 보기</Text>}
+              </View>
+            )}
+          </>
+        )}
+      </Pressable>
+      <Animated.View style={[styles.diagScan, scanStyle]} pointerEvents="none" />
+    </Animated.View>
   );
 }
 
@@ -554,7 +727,7 @@ function TrailDot({
 // 튕기지 않고 홀로그램처럼 지직 켜진다. 내용이 바뀔 때도 짧게 지직이고,
 // 패치 진행률처럼 같은 종류의 글이 갱신될 땐 깜빡이지 않고 글자만 바뀐다.
 
-type BubbleKind = 'normal' | 'snark' | 'panic';
+type BubbleKind = 'normal' | 'panic';
 const FLICK_MS = 280;
 
 function HoloBubble({
@@ -599,20 +772,10 @@ function HoloBubble({
       style={[styles.bubbleSlot, style]}
       pointerEvents="none"
     >
-      <View
-        style={[
-          styles.bubble,
-          kind === 'snark' && styles.bubbleSnark,
-          kind === 'panic' && styles.bubblePanic,
-        ]}
-      >
+      <View style={[styles.bubble, kind === 'panic' && styles.bubblePanic]}>
         <Text
           numberOfLines={1}
-          style={[
-            styles.bubbleText,
-            kind === 'snark' && styles.bubbleSnarkText,
-            kind === 'panic' && styles.bubblePanicText,
-          ]}
+          style={[styles.bubbleText, kind === 'panic' && styles.bubblePanicText]}
         >
           {text}
         </Text>
@@ -740,7 +903,6 @@ const RECV_TALK = ['rx ✓', '200 OK', 'ack', 'synced'];
 const TELEPORT_CHANCE = 0.4;
 const SLEEPY = ['zZ', 'idle…', '…'];
 const FIX_START = ['hotfix!', 'on it', 'debug…', '패치 간다'];
-const SNARK = ['DENIED', '흥.', '403', 'nope.', '…무시'];
 const GRAB_TALK = ['!?', '?!?!', 'ERR!!', '으앗', '내려줘!', 'SIGSEGV?!'];
 const DROP_TALK = ['휴…', 'phew', '>_<', '…살았다'];
 
@@ -785,7 +947,7 @@ function progressText(p: number) {
  * 대시보드 전체에 하나만 있는 홀로그램 후드 캐릭터.
  * 섹션 하단을 떠다니며 코드를 중얼거리고, 신호가 오염된(오래 비워 둔) 섹션으로 날아가
  * 노트북을 펼쳐 다다닥 패치한다.
- * 누르면 보호막으로 튕겨내며 무시하고, 잡아 끌면 지지직 당황한다.
+ * 누르면 앱 연결·구동 상태를 점검하는 분석 로그를 띄우고, 잡아 끌면 지지직 당황한다.
  */
 function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const rootRef = useRef<View>(null);
@@ -793,13 +955,18 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode>('idle');
   const [bubble, setBubble] = useState<string | null>(null);
-  const [shieldKey, setShieldKey] = useState(0);
-  const [snark, setSnark] = useState<string | null>(null);
+  const [diag, setDiag] = useState<{
+    key: number;
+    lines: DiagLine[];
+    ox: number;
+  } | null>(null);
   const modeRef = useRef<Mode>('idle');
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
-  const shieldRef = useRef<() => void>(() => {});
+  const diagRef = useRef<() => void>(() => {});
+  const closeDiagRef = useRef<() => void>(() => {});
+  const extendDiagRef = useRef<() => void>(() => {});
   const grabRef = useRef<() => void>(() => {});
   const dragRef = useRef<(dx: number, dy: number, vx: number) => void>(() => {});
   const dropRef = useRef<() => void>(() => {});
@@ -812,7 +979,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const lean = useSharedValue(0);
   const sink = useSharedValue(0);
   const face = useSharedValue(1);
-  const snub = useSharedValue(0);
+  const lookX = useSharedValue(0);
+  const lookDown = useSharedValue(0);
   const eye = useSharedValue(1);
   const eyeBlink = useSharedValue(0);
   const warp = useSharedValue(0);
@@ -851,7 +1019,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     beam.set(withTiming(BEAM[mode], { duration: 260 }));
     glitch.set(GLITCH[mode]);
     eye.set(withTiming(EYE[mode], { duration: 300 }));
-  }, [mode, beam, glitch, eye]);
+    lookDown.set(withTiming(mode === 'fix' ? 1 : 0, { duration: 300 }));
+  }, [mode, beam, glitch, eye, lookDown]);
 
   // 가끔 눈 깜빡임
   useEffect(() => {
@@ -875,26 +1044,48 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     });
   };
 
-  // ── 터치하면 보호막 — 하던 일은 그대로, 쳐다보지도 않는다 ────────────────
+  // ── 터치하면 점검 로그 — 하던 일은 그대로, 눈으로 훑으며 상태를 찍는다 ────
   useEffect(() => {
+    let scanEnd: ReturnType<typeof setTimeout> | null = null;
     let off: ReturnType<typeof setTimeout> | null = null;
-    shieldRef.current = () => {
+    const clear = () => {
+      if (scanEnd) clearTimeout(scanEnd);
+      if (off) clearTimeout(off);
+      cancelAnimation(lookX);
+      lookX.set(withTiming(0, { duration: 200 }));
+    };
+    diagRef.current = () => {
       if (modeRef.current === 'held') return;
-      setShieldKey(k => k + 1);
-      setSnark(pick(SNARK));
-      snub.set(withSpring(1, { damping: 12 }));
+      clear();
+      const lines = runDiagnostics();
+      setDiag({ key: Date.now(), lines, ox: originRef.current?.x ?? 0 });
       glitch.set(0.3);
-      if (off) clearTimeout(off);
-      off = setTimeout(() => {
-        setSnark(null);
-        snub.set(withSpring(0, { damping: 12 }));
-        glitch.set(GLITCH[modeRef.current]);
-      }, 1500);
+      setTimeout(() => glitch.set(GLITCH[modeRef.current]), 260);
+      lookX.set(
+        withRepeat(
+          withSequence(withTiming(-1, { duration: 220 }), withTiming(1, { duration: 220 })),
+          -1,
+          true,
+        ),
+      );
+      const scanMs = (lines.length + 1) * DIAG_STEP;
+      scanEnd = setTimeout(() => {
+        cancelAnimation(lookX);
+        lookX.set(withTiming(0, { duration: 200 }));
+      }, scanMs);
+      off = setTimeout(() => setDiag(null), scanMs + DIAG_HOLD);
     };
-    return () => {
+    // 패널을 읽는 동안은 닫히지 않게 — 누를 때마다 다시 넉넉히
+    extendDiagRef.current = () => {
       if (off) clearTimeout(off);
+      off = setTimeout(() => setDiag(null), DIAG_HOLD + 6000);
     };
-  }, [snub, glitch]);
+    closeDiagRef.current = () => {
+      clear();
+      setDiag(null);
+    };
+    return clear;
+  }, [glitch, lookX]);
 
   // ── 행동 루프 ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -1099,6 +1290,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     grabRef.current = () => {
       if (held) return;
       held = true;
+      closeDiagRef.current();
       stopTravel();
       stopTicker();
       if (timer) clearTimeout(timer);
@@ -1197,7 +1389,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       },
       onPanResponderRelease: () => {
         if (grabbed) dropRef.current();
-        else shieldRef.current();
+        else diagRef.current();
         grabbed = false;
       },
       onPanResponderTerminate: () => {
@@ -1213,13 +1405,13 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   }));
   const floatStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateY: -bob.value * 4 * (1 - sink.value) + sink.value * 5 - snub.value * 3 },
-      { rotate: `${rot.value + lean.value - snub.value * 8 * face.value}deg` },
+      { translateY: -bob.value * 4 * (1 - sink.value) + sink.value * 5 },
+      { rotate: `${rot.value + lean.value}deg` },
     ],
   }));
   // 무시할 땐 고개를 휙 돌린다
   const flipStyle = useAnimatedStyle(() => ({
-    transform: [{ scaleX: snub.value > 0.5 ? -face.value : face.value }],
+    transform: [{ scaleX: face.value }],
   }));
   // 홀로그램 깜빡임 — 대체로 은은하고, 글리치 순간엔 크게 흐려지거나 납작해진다
   // 분해·재조립 — 세로 빛줄기로 좁아지며 사라졌다가 다시 펴진다
@@ -1251,9 +1443,9 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   }));
 
   // 무시 중엔 말풍선을 덮어쓰되, 패치 진행률은 그대로 둔다
-  const shownBubble = snark && mode !== 'fix' ? snark : bubble;
-  const bubbleKind: BubbleKind =
-    mode === 'held' ? 'panic' : snark && mode !== 'fix' ? 'snark' : 'normal';
+  // 점검 로그가 떠 있는 동안은 평소 말풍선을 감춘다
+  const shownBubble = diag ? null : bubble;
+  const bubbleKind: BubbleKind = mode === 'held' ? 'panic' : 'normal';
 
   return (
     <View
@@ -1274,6 +1466,18 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         </View>
       )}
       {ready && !hidden && transfer && <TransferFx key={transfer.key} tr={transfer} />}
+      {ready && !hidden && diag && (
+        <DiagPanel
+          key={diag.key}
+          lines={diag.lines}
+          x={x}
+          y={y}
+          originX={diag.ox}
+          clk={clk}
+          onTap={() => extendDiagRef.current()}
+          onClose={() => closeDiagRef.current()}
+        />
+      )}
       {ready && !hidden && (
         <Animated.View style={[styles.mover, moverStyle]} pointerEvents="box-none">
           <Animated.View style={[styles.beam, beamWrap]} pointerEvents="none">
@@ -1285,8 +1489,6 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
             ))}
             <Animated.View style={[styles.emitter, emitter]} />
           </Animated.View>
-
-          {shieldKey > 0 && snark && <Shield key={shieldKey} />}
 
           {shownBubble ? <HoloBubble text={shownBubble} kind={bubbleKind} clk={clk} /> : null}
 
@@ -1306,6 +1508,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
                         tipsB={tips}
                         eye={eye}
                         blink={eyeBlink}
+                        lookX={lookX}
+                        lookDown={lookDown}
                         clk={clk}
                         glitch={glitch}
                       />
@@ -1409,32 +1613,24 @@ const styles = StyleSheet.create({
   },
   scanClip: { ...StyleSheet.absoluteFillObject, overflow: 'hidden' },
   scanLine: { height: 1, marginBottom: 3, backgroundColor: 'rgba(0, 0, 0, 0.35)' },
+  // 화면 빛은 아래에서 비치므로 눈 아래 턱 쪽만 밝힌다
   screenGlow: {
     position: 'absolute',
     left: 3 * P,
-    top: 5 * P,
+    top: 9 * P + 1,
     width: 10 * P,
-    height: 6 * P,
+    height: 2 * P,
     backgroundColor: COLORS.cyan,
   },
   laptop: {
     position: 'absolute',
-    top: 10 * P - 2,
+    top: 10 * P + 1,
     left: (SPRITE_W - 16 * LAPTOP_P) / 2,
     width: 16 * LAPTOP_P,
     height: LAPTOP.length * LAPTOP_P,
     alignItems: 'center',
   },
   laptopBody: { ...StyleSheet.absoluteFillObject },
-  logoGlow: {
-    position: 'absolute',
-    left: 7 * LAPTOP_P - 2,
-    top: 3 * LAPTOP_P - 2,
-    width: 2 * LAPTOP_P + 4,
-    height: 2 * LAPTOP_P + 4,
-    borderRadius: 4,
-    backgroundColor: 'rgba(0, 255, 255, 0.35)',
-  },
   codeBit: {
     position: 'absolute',
     top: -4,
@@ -1443,43 +1639,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.greenBright,
   },
-  shieldSlot: {
-    position: 'absolute',
-    top: (SPRITE_H - SHIELD) / 2,
-    left: (SPRITE_W - SHIELD) / 2,
-    width: SHIELD,
-    height: SHIELD,
-  },
-  shield: {
-    position: 'absolute',
-    width: SHIELD,
-    height: SHIELD,
-    borderRadius: SHIELD / 2,
-    borderWidth: 1.5,
-    borderColor: COLORS.cyan,
-    backgroundColor: 'rgba(0, 255, 255, 0.08)',
-    overflow: 'hidden',
-  },
-  shieldRipple: { backgroundColor: 'transparent', borderColor: COLORS.cyan },
-  shieldInner: {
-    position: 'absolute',
-    top: 6,
-    left: 6,
-    right: 6,
-    bottom: 6,
-    borderRadius: SHIELD / 2,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 255, 255, 0.3)',
-  },
-  shieldScan: {
-    position: 'absolute',
-    top: -2,
-    left: 0,
-    right: 0,
-    height: 2,
-    backgroundColor: 'rgba(180, 255, 255, 0.7)',
-  },
-  hex: { position: 'absolute', fontSize: 10, color: 'rgba(0, 255, 255, 0.45)' },
   sweat: {
     position: 'absolute',
     top: 8,
@@ -1504,6 +1663,68 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 10, 4, 0.9)',
     alignItems: 'center',
   },
+  leak: {
+    position: 'absolute',
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(170, 255, 230, 1)',
+  },
+  diag: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    borderWidth: 1,
+    borderColor: COLORS.green,
+    backgroundColor: 'rgba(0, 10, 4, 0.96)',
+    overflow: 'hidden',
+  },
+  diagInner: { paddingHorizontal: 8, paddingVertical: 6 },
+  diagExplain: { marginTop: 4 },
+  diagExplainHead: { fontFamily: FONTS.mono, fontSize: 10, fontWeight: '900' },
+  diagExplainText: {
+    marginTop: 1,
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    lineHeight: 13,
+    color: COLORS.white,
+  },
+  diagHint: {
+    marginTop: 4,
+    fontFamily: FONTS.mono,
+    fontSize: 9,
+    color: COLORS.greenDim,
+  },
+  diagHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 3,
+  },
+  diagCmd: { fontFamily: FONTS.mono, fontSize: 10, fontWeight: '800', color: COLORS.cyan },
+  diagRow: { flexDirection: 'row', alignItems: 'center', height: 14 },
+  diagLabel: {
+    width: 44,
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    color: COLORS.greenDim,
+  },
+  diagValue: { flex: 1, fontFamily: FONTS.mono, fontSize: 10 },
+  diagMark: {
+    width: 12,
+    textAlign: 'right',
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  diagFoot: { marginTop: 4, paddingTop: 3, borderTopWidth: 1 },
+  diagSum: { fontFamily: FONTS.mono, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  diagScan: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 1,
+    backgroundColor: 'rgba(0, 255, 255, 0.8)',
+  },
   bubbleScan: {
     position: 'absolute',
     left: 0,
@@ -1512,7 +1733,6 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
-  bubbleSnark: { borderColor: COLORS.cyan },
   bubblePanic: { borderColor: COLORS.amber },
   bubbleText: {
     fontFamily: FONTS.mono,
@@ -1520,6 +1740,5 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.greenBright,
   },
-  bubbleSnarkText: { color: COLORS.cyan },
   bubblePanicText: { color: COLORS.amber },
 });
