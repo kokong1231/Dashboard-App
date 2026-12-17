@@ -48,20 +48,20 @@ export default function DashboardScreen() {
   // 미디어를 펼치면 좌측 컬럼만 남긴다 (WebView 는 다시 마운트되지 않아 재생이 이어진다)
   const expanded = useMediaStore(s => s.expanded);
 
-  // 화면을 다섯 손가락으로 터치하면 미디어 음소거 전환 (한 번의 터치 동작에 한 번만)
+  // 화면을 세 손가락으로 터치하면 미디어 음소거 전환 (한 번의 터치 동작에 한 번만)
   const toggleMute = useMediaStore(s => s.toggleMute);
-  const fiveFired = useRef(false);
+  const multiFired = useRef(false);
   const onTouchStart = (e: GestureResponderEvent) => {
     // Android 에서 touches 에 이미 뗀 손가락이 남는 경우가 있어, 최근 0.8초 안에 닿은 것만 센다
     const { touches, timestamp } = e.nativeEvent;
     const live = touches.filter(t => Math.abs(timestamp - t.timestamp) < 800).length;
-    if (!fiveFired.current && live >= 5) {
-      fiveFired.current = true;
+    if (!multiFired.current && live >= 3) {
+      multiFired.current = true;
       toggleMute();
     }
   };
   const onTouchEnd = (e: GestureResponderEvent) => {
-    if (e.nativeEvent.touches.length === 0) fiveFired.current = false;
+    if (e.nativeEvent.touches.length === 0) multiFired.current = false;
   };
 
   useEffect(() => {

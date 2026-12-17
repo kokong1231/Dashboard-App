@@ -30,7 +30,7 @@ function BatteryIndicator() {
   );
 }
 
-// 12시 방향 음소거 상태 — 탭하면 전환 (다섯 손가락 터치와 동일)
+// 12시 방향 음소거 상태 — 탭하면 전환 (세 손가락 터치와 동일)
 function MuteStatus() {
   const muted = useMediaStore(st => st.muted);
   const toggle = useMediaStore(st => st.toggleMute);

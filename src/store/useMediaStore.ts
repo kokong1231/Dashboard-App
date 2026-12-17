@@ -34,7 +34,7 @@ interface MediaState {
   now: NowPlaying | null;
   log: MediaLogEntry[];
   hydrated: boolean;
-  /** 미디어 음소거 (다섯 손가락 터치·버튼으로 전환) */
+  /** 미디어 음소거 (세 손가락 터치·버튼으로 전환) */
   muted: boolean;
 
   toggleMute: () => void;
