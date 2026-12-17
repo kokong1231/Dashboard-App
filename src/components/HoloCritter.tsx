@@ -948,8 +948,6 @@ const DONE_TALK = [
   '흥, 5분 컷',
   '보안 패치 적용 완료',
 ];
-const LEAVE_TALK = ['다녀온다 ▶', 'brb', 'ssh jin@…', '접속 간다', '로그아웃 ㅋ'];
-const BACK_TALK = ['로그인 ✓', 'back online', 'return 0;'];
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -1441,13 +1439,11 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       plotTicker = null;
     };
 
-    // 화면 오른쪽 끝 너머 (스프라이트가 완전히 사라지는 곳) / 끝에 반쯤 걸친 곳
+    // 화면 오른쪽 끝 너머 — 스프라이트가 완전히 사라지는 곳
     const offX = () => SCREEN_W - (originRef.current?.x ?? 0) + 24;
-    const peekX = () => SCREEN_W - (originRef.current?.x ?? 0) - SPRITE_W * 0.55;
-    const RUN_PX_S = 520;
     let home = { x: 0, y: 0 };
 
-    /** 오른쪽 화면 밖으로 달려 나간다 — 끝에서 한 번 돌아보고 쏙 */
+    /** 섹션 이동 때와 같은 전송 순간이동으로 화면 밖까지 건너간다 */
     const depart = () => {
       const plan = prank().out.plan;
       stopPlot();
@@ -1455,46 +1451,27 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       lookX.set(withTiming(0, { duration: 150 }));
       home = { ...pos };
       face.set(1);
-      setMode('talk');
+      setMode('move');
       setBubble(plan?.prankLines[0] ?? 'hehe');
-      // 출발 준비: 몸을 낮췄다가
-      sink.set(withSequence(withTiming(0.6, { duration: 260 }), withSpring(0, { damping: 9 })));
       later(() => {
-        setBubble(null);
-        setMode('move');
-        glitch.set(0.35);
-        const px = Math.max(pos.x, peekX());
-        moveTo(px, pos.y, Math.max(350, ((px - pos.x) / RUN_PX_S) * 1000), () => {
-          // 화면 끝에서 돌아보며 한마디
-          face.set(-1);
-          setMode('talk');
-          setBubble(pick(LEAVE_TALK));
-          later(() => {
-            setBubble(null);
-            face.set(1);
-            setMode('move');
-            moveTo(offX(), pos.y, 380, () => {
-              glitch.set(GLITCH.idle);
-              goneRef.current = true;
-              prank().departed();
-            });
-          }, 900);
+        teleportTo(offX(), pos.y, () => {
+          setBubble(null);
+          glitch.set(GLITCH.idle);
+          goneRef.current = true;
+          prank().departed();
         });
-      }, 1000);
+      }, 900);
     };
 
-    /** 오른쪽 화면 밖에서 달려 들어와 제자리로 */
+    /** 화면 밖에서 전송돼 제자리로 돌아온다 */
     const comeBack = () => {
       const plan = prank().out.plan;
-      // 혹시 다른 곳에 있었다면 화면 밖 같은 높이로 옮겨 둔다
       pos = { x: offX(), y: home.y };
       x.set(pos.x);
       y.set(pos.y);
-      warp.set(0);
       goneRef.current = false;
       setMode('move');
-      setBubble(pick(BACK_TALK));
-      moveTo(home.x, home.y, Math.max(600, ((pos.x - home.x) / RUN_PX_S) * 1000), () => {
+      teleportTo(home.x, home.y, () => {
         face.set(1);
         setMode('talk');
         prank().returned();
