@@ -58,7 +58,15 @@ const CENTER_TOP_TABS: SwipeTab[] = [
     render: () => <NotionWidget />,
     capturesHorizontalGestures: true,
   },
-  { key: 'deck', label: 'DECK', render: () => <DeckWidget />, lazy: true, Badge: DeckTabBadge },
+  {
+    key: 'deck',
+    label: 'DECK',
+    render: () => <DeckWidget />,
+    lazy: true,
+    Badge: DeckTabBadge,
+    // 덱 페이지 넘기기 스와이프와 겹치지 않게 — 탭 전환은 탭 바로
+    capturesHorizontalGestures: true,
+  },
 ];
 
 export default function DashboardScreen() {
