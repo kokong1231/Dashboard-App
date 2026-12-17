@@ -28,7 +28,7 @@ import {
 // ── 도트 스프라이트 ───────────────────────────────────────────────────────────
 // 후드를 푹 눌러쓴 동그란 머리. 몸 없이 머리만 홀로그램으로 투사된다. 16×16 픽셀, 한 픽셀 = P dp.
 // . 투명  o 외곽선  k 후드  h 후드 반사광  d 후드 안쪽 그늘  f 얼굴 자리의 깊은 그림자  v 턱 쪽 옅은 그림자
-// 얼굴은 후드 그림자에 가려 보이지 않는다 — 감정은 몸짓·말풍선·글리치로만 드러낸다.
+// 얼굴은 후드 그림자에 가려 있고, 그 안에서 네온 초록 눈만 은은하게 빛난다.
 
 const P = 3;
 const BODY = [
@@ -158,6 +158,44 @@ const BANDS: [number, number][] = [
   [10, 16],
 ];
 
+// ── 그림자 속 네온 눈 ─────────────────────────────────────────────────────────
+// 후드 그림자 안에서 가로로 긴 초록 눈 두 개가 은은하게 숨 쉬듯 빛난다.
+const EYE_ROW = 8;
+const EYES_X = [5, 9];
+
+function EyeGlow({
+  eye,
+  blink,
+  clk,
+  glitch,
+}: {
+  eye: SharedValue<number>;
+  blink: SharedValue<number>;
+  clk: SharedValue<number>;
+  glitch: SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => {
+    const k = Math.floor(clk.value * 180);
+    const breathe = 0.78 + 0.22 * Math.sin(clk.value * Math.PI * 2 * 4);
+    // 글리치가 잦을수록(당황) 눈빛도 지직 끊긴다
+    const cut = rnd(k, 60) < glitch.value * 0.6 ? 0.25 : 1;
+    return {
+      opacity: eye.value * breathe * cut,
+      transform: [{ scaleY: 1 - blink.value * 0.8 }],
+    };
+  });
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, style]} pointerEvents="none">
+      {EYES_X.map(x => (
+        <React.Fragment key={x}>
+          <View style={[styles.eyeHalo, { left: x * P - 4, top: EYE_ROW * P - 4 }]} />
+          <View style={[styles.eyeCore, { left: x * P, top: EYE_ROW * P }]} />
+        </React.Fragment>
+      ))}
+    </Animated.View>
+  );
+}
+
 const Band = memo(function Band({
   from,
   to,
@@ -165,10 +203,14 @@ const Band = memo(function Band({
   index,
   clk,
   glitch,
+  eye,
+  blink,
 }: {
   from: number;
   to: number;
   tipsB: SharedValue<number>;
+  eye: SharedValue<number>;
+  blink: SharedValue<number>;
   index: number;
   clk: SharedValue<number>;
   glitch: SharedValue<number>;
@@ -191,6 +233,9 @@ const Band = memo(function Band({
         <PixelRow key={i} row={r} y={from + i} />
       ))}
       <Pixels pts={STRINGS.filter(inBand)} />
+      {EYE_ROW >= from && EYE_ROW < to && (
+        <EyeGlow eye={eye} blink={blink} clk={clk} glitch={glitch} />
+      )}
       {to > 15 && (
         <>
           <Animated.View style={[StyleSheet.absoluteFill, tipA]}>
@@ -519,6 +564,8 @@ const DROP_TALK = ['휴…', 'phew', '>_<', '…살았다'];
 
 /** 모드별 투사 빔 세기 */
 const BEAM: Record<Mode, number> = { idle: 0.7, move: 0.9, rest: 0.4, talk: 0.7, fix: 1, held: 0 };
+/** 모드별 눈빛 세기 — 쉴 땐 흐릿하게, 패치·당황할 땐 또렷하게 */
+const EYE: Record<Mode, number> = { idle: 0.85, move: 0.85, rest: 0.3, talk: 1, fix: 1, held: 1 };
 /** 모드별 글리치 빈도 (프레임당 확률) */
 const GLITCH: Record<Mode, number> = {
   idle: 0.05,
@@ -584,6 +631,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const sink = useSharedValue(0);
   const face = useSharedValue(1);
   const snub = useSharedValue(0);
+  const eye = useSharedValue(0.85);
+  const eyeBlink = useSharedValue(0);
   const beam = useSharedValue(0.7);
   const glitch = useSharedValue(0.05);
   const flow = useSharedValue(0);
@@ -617,7 +666,23 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     beam.set(withTiming(BEAM[mode], { duration: 260 }));
     glitch.set(GLITCH[mode]);
-  }, [mode, beam, glitch]);
+    eye.set(withTiming(EYE[mode], { duration: 300 }));
+  }, [mode, beam, glitch, eye]);
+
+  // 가끔 눈 깜빡임
+  useEffect(() => {
+    let id: ReturnType<typeof setTimeout>;
+    const loop = () => {
+      id = setTimeout(() => {
+        eyeBlink.set(
+          withSequence(withTiming(1, { duration: 70 }), withTiming(0, { duration: 110 })),
+        );
+        loop();
+      }, rand(2800, 6000));
+    };
+    loop();
+    return () => clearTimeout(id);
+  }, [eyeBlink]);
 
   const measureRoot = () => {
     rootRef.current?.measureInWindow((ox, oy) => {
@@ -1031,6 +1096,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
                       to={b}
                       index={i}
                       tipsB={tips}
+                      eye={eye}
+                      blink={eyeBlink}
                       clk={clk}
                       glitch={glitch}
                     />
@@ -1093,6 +1160,23 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.9,
     shadowRadius: 6,
     elevation: 4,
+  },
+  eyeHalo: {
+    position: 'absolute',
+    width: 2 * P + 8,
+    height: P + 8,
+    borderRadius: 6,
+    backgroundColor: 'rgba(57, 255, 20, 0.22)',
+  },
+  eyeCore: {
+    position: 'absolute',
+    width: 2 * P,
+    height: P,
+    borderRadius: 1,
+    backgroundColor: '#8dffa8',
+    shadowColor: '#39ff14',
+    shadowOpacity: 1,
+    shadowRadius: 4,
   },
   scanClip: { ...StyleSheet.absoluteFillObject, overflow: 'hidden' },
   scanLine: { height: 1, marginBottom: 3, backgroundColor: 'rgba(0, 0, 0, 0.35)' },
