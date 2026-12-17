@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mac Deck 설정</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>MAC DECK <span class="dim">// 설정</span></h1>
+</header>
+<main>
+  <section id="info" class="panel">
+    <div class="row"><span class="k">접속 주소</span><span id="addresses" class="v"></span></div>
+    <div class="row"><span class="k">짝맺기 코드</span><span class="v"><b id="code" class="code">----</b> <span id="codeLeft" class="dim"></span></span></div>
+    <div class="row"><span class="k">연결된 기기</span><span id="devices" class="v"></span></div>
+    <div class="row"><span class="k">손쉬운 사용</span><span id="permAccessibility" class="v"></span></div>
+    <div class="row"><span class="k">자동화</span><span id="permAutomation" class="v"></span></div>
+  </section>
+
+  <section class="panel">
+    <h2>버튼 <span class="dim">(칸을 눌러 편집)</span></h2>
+    <div id="grid" class="grid"></div>
+  </section>
+
+  <section id="editor" class="panel"></section>
+
+  <footer>
+    <button id="save" class="primary">저장</button>
+    <span id="status" role="status"></span>
+  </footer>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

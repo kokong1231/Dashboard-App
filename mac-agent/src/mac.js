@@ -50,6 +50,7 @@ export function createMac(run = execFileAsync) {
 
   let running = { at: 0, value: /** @type {string[]} */ ([]) };
   let apps = { at: 0, value: /** @type {any[]|null} */ (null) };
+  let scanning = /** @type {Promise<any[]>|null} */ (null);
 
   async function scanApps() {
     const found = new Map();
@@ -97,9 +98,13 @@ export function createMac(run = execFileAsync) {
 
     async listApplications() {
       if (apps.value && Date.now() - apps.at < APPS_TTL) return apps.value;
-      const value = await scanApps();
-      apps = { at: Date.now(), value };
-      return value;
+      scanning ??= scanApps()
+        .then((value) => {
+          apps = { at: Date.now(), value };
+          return value;
+        })
+        .finally(() => { scanning = null; });
+      return scanning;
     },
 
     async exportIcon(appPath, outPng) { await jxa(JXA_ICON, [appPath, outPng]); },

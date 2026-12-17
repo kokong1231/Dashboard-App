@@ -189,6 +189,31 @@ test('아이콘은 app 버튼만, 캐시 사용', async () => {
   assert.ok(fs.existsSync(path.join(dir, 'icons', 'com.app.a.png')));
 });
 
+test('같은 아이콘을 동시에 요청해도 둘 다 성공', async () => {
+  mac.exportIcon = async (_p, out) => {
+    exportCalls.push(out);
+    await new Promise((r) => setTimeout(r, 30));
+    fs.writeFileSync(out, 'PNG');
+  };
+  const [a, b] = await Promise.all([
+    req('GET', '/settings/apps/icon?bundleId=com.app.a'),
+    req('GET', '/settings/apps/icon?bundleId=com.app.a'),
+  ]);
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  assert.equal(new Set(exportCalls).size, exportCalls.length);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'icons')), ['com.app.a.png']);
+});
+
+test('settings/state 의 권한 조회는 캐시', async () => {
+  let n = 0;
+  mac.permissions = async () => (n++, { accessibility: true, automation: true });
+  await req('GET', '/settings/state');
+  const s = await req('GET', '/settings/state');
+  assert.equal(n, 1);
+  assert.equal(s.json.permissions.automation, true);
+});
+
 test('settings/apps/icon 은 목록에 있는 앱만, 경로 문자는 거부', async () => {
   assert.equal((await req('GET', '/settings/apps/icon?bundleId=com.app.a')).status, 200);
   assert.equal((await req('GET', '/settings/apps/icon?bundleId=..%2F..%2Fetc')).status, 404);

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -41,17 +42,19 @@ const safeName = (bundleId) => bundleId.replace(/[^A-Za-z0-9.-]/g, '_');
  * }} opts
  */
 export function createServer({ store, pairing, mac, actions, iconDir, port, remoteAddressOf = (req) => req.socket.remoteAddress ?? '' }) {
-  let perm = { at: 0, value: false };
+  let perm = { at: 0, value: { accessibility: false, automation: false } };
 
-  async function accessibility() {
+  /** 권한 조회는 느려서 몇 초간 캐시한다. */
+  async function permissions() {
     if (Date.now() - perm.at < PERM_TTL) return perm.value;
-    let value = false;
+    let value = { accessibility: false, automation: false };
     try {
-      value = (await mac.permissions()).accessibility;
-    } catch { /* false */ }
+      value = await mac.permissions();
+    } catch { /* 기본값 */ }
     perm = { at: Date.now(), value };
     return value;
   }
+  const accessibility = async () => (await permissions()).accessibility;
 
   async function readJson(req) {
     const chunks = [];
@@ -77,7 +80,7 @@ export function createServer({ store, pairing, mac, actions, iconDir, port, remo
     const file = path.join(iconDir, `${safeName(bundleId)}.png`);
     if (!fs.existsSync(file)) {
       fs.mkdirSync(iconDir, { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp.png`;
+      const tmp = `${file}.${crypto.randomUUID()}.tmp.png`;
       try {
         await mac.exportIcon(app.path, tmp);
         fs.renameSync(tmp, file);
@@ -169,16 +172,12 @@ export function createServer({ store, pairing, mac, actions, iconDir, port, remo
         .flat()
         .filter((i) => i && i.family === 'IPv4' && !i.internal)
         .map((i) => i.address);
-      let permissions = { accessibility: false, automation: false };
-      try {
-        permissions = await mac.permissions();
-      } catch { /* 기본값 */ }
       return send(res, 200, {
         addresses,
         port: server.address()?.port ?? port,
         pairing: pairing.currentCode(),
         devices: pairing.list(),
-        permissions,
+        permissions: await permissions(),
         buttons: cfg.buttons,
       });
     }
