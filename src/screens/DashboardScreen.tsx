@@ -14,6 +14,8 @@ import EqualizerBars from '@/components/EqualizerBars';
 import SwipeTabs, { SwipeTab } from '@/components/SwipeTabs';
 import SectionFx from '@/components/SectionFx';
 import RoamingCritter from '@/components/RoamingCritter';
+import CrossLinkGuest from '@/components/CrossLinkGuest';
+import CrossLinkToast from '@/components/CrossLinkToast';
 import { useMediaStore } from '@/store/useMediaStore';
 import { useLinkStore } from '@/store/useLinkStore';
 import MuteToast from '@/components/MuteToast';
@@ -132,7 +134,10 @@ export default function DashboardScreen() {
       </Animated.View>
       {/* 섹션들을 넘나드는 몽글이 (미디어 전체화면 중엔 숨김) */}
       <RoamingCritter hidden={expanded} />
+      {/* 크로스 매치가 새로 써질 때 ohs 대시보드에서 찾아오는 후드 홀로그램 */}
+      <CrossLinkGuest hidden={expanded} />
       <MuteToast />
+      <CrossLinkToast />
     </View>
   );
 }

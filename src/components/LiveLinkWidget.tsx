@@ -32,6 +32,7 @@ import {
 } from '@/store/useLinkStore';
 import { computeStats, formatDuration, formatElapsed } from '@/utils/mediaStats';
 import type { PersonInsight } from '@/api/mediaInsightApi';
+import { useCrossLinkStore } from '@/store/useCrossLinkStore';
 
 // ── Pieces ────────────────────────────────────────────────────────────────────
 
@@ -230,6 +231,63 @@ function PersonCard({ who, isMe, now, log, status, insight, pending, tick, index
   );
 }
 
+// ── 둘의 취향 궁합 ────────────────────────────────────────────────────────────
+
+/** 깜빡이는 글쓰기 커서 */
+function Caret() {
+  const o = useSharedValue(1);
+  useEffect(() => {
+    o.value = withRepeat(withTiming(0, { duration: 450 }), -1, true);
+  }, [o]);
+  const st = useAnimatedStyle(() => ({ opacity: o.value }));
+  return <Animated.Text style={[styles.caret, st]}>▍</Animated.Text>;
+}
+
+/**
+ * 새로 써질 땐 몽글이와 찾아온 ohs 의 펫이 이야기를 나누는 동안 한 글자씩 작성된다.
+ */
+function Together({ text, stamp }: { text: string; stamp: string }) {
+  const phase = useCrossLinkStore(s => s.phase);
+  const shown = useCrossLinkStore(s => s.shown);
+  const crossText = useCrossLinkStore(s => s.text);
+  const live = phase !== 'idle' && crossText === text;
+  const waiting = live && (phase === 'summon' || phase === 'arrive');
+  const writing = live && phase === 'talk';
+
+  return (
+    <Animated.View
+      key={stamp}
+      entering={FadeInUp.duration(500)}
+      style={[styles.together, live && styles.togetherLive]}
+    >
+      <View style={styles.togetherHead}>
+        <Text style={styles.togetherTag}>둘의 취향 궁합</Text>
+        <View style={{ flex: 1 }} />
+        {waiting ? (
+          <View style={styles.togetherState}>
+            <ActivityIndicator size="small" color={COLORS.primaryLighter} />
+            <Text style={styles.togetherStateText}>ohs의 펫을 기다리는 중</Text>
+          </View>
+        ) : writing ? (
+          <View style={styles.togetherState}>
+            <Text style={styles.togetherStateText}>몽글이 ♡ ohs의 펫이 쓰는 중</Text>
+          </View>
+        ) : null}
+      </View>
+      {waiting ? (
+        <Text style={styles.togetherWait}>새 궁합 이야기가 곧 도착해요…</Text>
+      ) : writing ? (
+        <Text style={styles.togetherText}>
+          {text.slice(0, shown)}
+          <Caret />
+        </Text>
+      ) : (
+        <Text style={styles.togetherText}>{text}</Text>
+      )}
+    </Animated.View>
+  );
+}
+
 // ── Widget ────────────────────────────────────────────────────────────────────
 
 function statusOf(
@@ -309,14 +367,7 @@ function LiveLinkWidget() {
         />
 
         {insight?.together ? (
-          <Animated.View
-            key={insight.generatedAt}
-            entering={FadeInUp.duration(500)}
-            style={styles.together}
-          >
-            <Text style={styles.togetherTag}>둘의 취향 궁합</Text>
-            <Text style={styles.togetherText}>{insight.together}</Text>
-          </Animated.View>
+          <Together text={insight.together} stamp={insight.generatedAt} />
         ) : null}
 
         <View style={styles.footer}>
@@ -499,6 +550,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.primaryDark,
   },
+  togetherLive: {
+    borderColor: COLORS.primaryLighter,
+    shadowColor: COLORS.primaryLight,
+    shadowOpacity: 0.6,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+  togetherHead: { flexDirection: 'row', alignItems: 'center' },
+  togetherState: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  togetherStateText: { fontFamily: FONTS.sans, fontSize: 10, color: COLORS.primaryLighter },
+  togetherWait: { fontFamily: FONTS.sans, fontSize: FONTS.sizes.xs, color: COLORS.textHint },
+  caret: { color: COLORS.primaryLighter, fontSize: FONTS.sizes.xs },
   togetherTag: {
     fontFamily: FONTS.sansMedium,
     fontSize: 11,

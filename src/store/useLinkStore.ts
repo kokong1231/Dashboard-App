@@ -11,6 +11,7 @@ import {
   insightSignature,
 } from '@/api/mediaInsightApi';
 import { onInsightUsage } from '@/api/mediaInsightUsage';
+import { useCrossLinkStore } from './useCrossLinkStore';
 
 // ── Identity ──────────────────────────────────────────────────────────────────
 
@@ -116,6 +117,10 @@ export const useLinkStore = create<LinkState>((set, get) => {
     const cur = get().insight;
     if (cur && cur.generatedAt >= ins.generatedAt) return;
     set({ insight: ins, nextInsightAt: Date.now() + INSIGHT_EVERY_MS });
+    // 크로스 매치가 새로 써졌으면 두 펫이 라이브 링크에서 만나 함께 작성하는 연출
+    if (ins.together && ins.together !== cur?.together) {
+      useCrossLinkStore.getState().start(ins.together);
+    }
     settlePending(new Date(ins.startedAt ?? ins.generatedAt).getTime());
     AsyncStorage.setItem(INSIGHT_KEY, JSON.stringify(ins)).catch(() => {});
   };

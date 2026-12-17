@@ -23,6 +23,7 @@ import {
   SectionRect,
   sectionRects,
 } from '@/utils/sectionRects';
+import { LIVE_LINK_SECTION, useCrossLinkStore } from '@/store/useCrossLinkStore';
 
 // ── 도트 스프라이트 ───────────────────────────────────────────────────────────
 // 동그란 우주 헬멧을 쓴 몽글이. 발 없이 둥실 떠다닌다. 16×16 픽셀, 한 픽셀 = P dp.
@@ -294,6 +295,10 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode>('idle');
   const [bubble, setBubble] = useState<string | null>(null);
+  const hiddenRef = useRef(hidden);
+  useEffect(() => {
+    hiddenRef.current = hidden;
+  }, [hidden]);
   const knockRef = useRef<() => void>(() => {});
   const grabRef = useRef<() => void>(() => {});
   const dragRef = useRef<(dx: number, dy: number, vx: number) => void>(() => {});
@@ -449,7 +454,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     };
 
     const next = () => {
-      if (down) return;
+      if (down || scene) return;
       const list = sections();
       if (list.length === 0) return later(next, 2000);
       let g = groundFor(section);
@@ -516,9 +521,83 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       }
     };
 
+    // ── 크로스 매치 링크: 라이브 링크로 날아가 ohs 의 펫을 맞이한다 ────────────
+    let held = false;
+    let grabStart = { x: 0, y: 0 };
+    let scene = false;
+    const GUEST_GAP = 74;
+
+    const summon = () => {
+      const g = groundFor(LIVE_LINK_SECTION);
+      if (!g || held || down || hiddenRef.current) {
+        useCrossLinkStore.getState().abort();
+        return;
+      }
+      scene = true;
+      stopTravel();
+      if (timer) clearTimeout(timer);
+      cancelAnimation(x);
+      cancelAnimation(y);
+      cancelAnimation(rot);
+      rot.set(withSpring(0, { damping: 10 }));
+      sink.set(withSpring(0, { damping: 10 }));
+      pos = { x: x.get(), y: y.get() };
+
+      // 몽글이는 왼쪽, 손님 자리는 오른쪽 옆
+      let hx = g.minX + (g.maxX - g.minX) * 0.28;
+      let gx = hx + GUEST_GAP;
+      if (gx > g.maxX) {
+        gx = g.maxX;
+        hx = Math.max(g.minX, gx - GUEST_GAP);
+      }
+      const arrive = () => {
+        face.set(1);
+        setMode('talk');
+        setBubble('!?');
+        useCrossLinkStore.getState().hostReady({ x: hx, y: g.y }, { x: gx, y: g.y });
+      };
+      setMode('move');
+      setBubble('♪!');
+      if (section === LIVE_LINK_SECTION) {
+        moveTo(hx, g.y, Math.max(400, (Math.abs(hx - pos.x) / 90) * 1000), arrive);
+      } else {
+        section = LIVE_LINK_SECTION;
+        const dist = Math.hypot(hx - pos.x, g.y - pos.y);
+        travelTo(hx, g.y, Math.min(3200, Math.max(1200, (dist / 220) * 1000)), arrive);
+      }
+    };
+
+    const unsubCross = useCrossLinkStore.subscribe((st, prev) => {
+      if (st.phase === 'summon' && (prev.phase !== 'summon' || prev.key !== st.key)) {
+        summon();
+        return;
+      }
+      if (!scene) return;
+      if (st.line !== prev.line) {
+        if (st.line?.who === 'host') {
+          setBubble(st.line.text);
+          rot.set(
+            withSequence(
+              withTiming(-8, { duration: 90 }),
+              withTiming(8, { duration: 120 }),
+              withTiming(0, { duration: 100 }),
+            ),
+          );
+        } else {
+          setBubble(null);
+        }
+      }
+      if (st.phase === 'leave' && prev.phase !== 'leave') setBubble('또 와~ ♡');
+      if (st.phase === 'idle') {
+        scene = false;
+        markVisited(LIVE_LINK_SECTION);
+        settle([900, 1600]);
+      }
+    });
+
     // 누르면 띵! 하고 뒤집혀 떨어진다
     knockRef.current = () => {
-      if (down) return;
+      if (down || scene) return;
       down = true;
       stopTravel();
       if (timer) clearTimeout(timer);
@@ -545,11 +624,8 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     };
 
     // ── 잡아서 옮기기 ────────────────────────────────────────────────────────
-    let held = false;
-    let grabStart = { x: 0, y: 0 };
-
     grabRef.current = () => {
-      if (down || held) return;
+      if (down || held || scene) return;
       held = true;
       stopTravel();
       if (timer) clearTimeout(timer);
@@ -612,9 +688,11 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       }, dur);
     };
 
-    later(next, 2200);
+    if (useCrossLinkStore.getState().phase === 'summon') summon();
+    else later(next, 2200);
     return () => {
       if (timer) clearTimeout(timer);
+      unsubCross();
     };
   }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve]);
 
