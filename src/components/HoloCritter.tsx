@@ -176,7 +176,7 @@ function EyeGlow({
 }) {
   const style = useAnimatedStyle(() => {
     const k = Math.floor(clk.value * 180);
-    const breathe = 0.78 + 0.22 * Math.sin(clk.value * Math.PI * 2 * 4);
+    const breathe = 0.88 + 0.12 * Math.sin(clk.value * Math.PI * 2 * 4);
     // 글리치가 잦을수록(당황) 눈빛도 지직 끊긴다
     const cut = rnd(k, 60) < glitch.value * 0.6 ? 0.25 : 1;
     return {
@@ -565,7 +565,7 @@ const DROP_TALK = ['휴…', 'phew', '>_<', '…살았다'];
 /** 모드별 투사 빔 세기 */
 const BEAM: Record<Mode, number> = { idle: 0.7, move: 0.9, rest: 0.4, talk: 0.7, fix: 1, held: 0 };
 /** 모드별 눈빛 세기 — 쉴 땐 흐릿하게, 패치·당황할 땐 또렷하게 */
-const EYE: Record<Mode, number> = { idle: 0.85, move: 0.85, rest: 0.3, talk: 1, fix: 1, held: 1 };
+const EYE: Record<Mode, number> = { idle: 1, move: 1, rest: 0.45, talk: 1, fix: 1, held: 1 };
 /** 모드별 글리치 빈도 (프레임당 확률) */
 const GLITCH: Record<Mode, number> = {
   idle: 0.05,
@@ -631,7 +631,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const sink = useSharedValue(0);
   const face = useSharedValue(1);
   const snub = useSharedValue(0);
-  const eye = useSharedValue(0.85);
+  const eye = useSharedValue(1);
   const eyeBlink = useSharedValue(0);
   const beam = useSharedValue(0.7);
   const glitch = useSharedValue(0.05);
@@ -1166,14 +1166,14 @@ const styles = StyleSheet.create({
     width: 2 * P + 8,
     height: P + 8,
     borderRadius: 6,
-    backgroundColor: 'rgba(57, 255, 20, 0.22)',
+    backgroundColor: 'rgba(57, 255, 20, 0.32)',
   },
   eyeCore: {
     position: 'absolute',
     width: 2 * P,
     height: P,
     borderRadius: 1,
-    backgroundColor: '#8dffa8',
+    backgroundColor: '#c8ffd6',
     shadowColor: '#39ff14',
     shadowOpacity: 1,
     shadowRadius: 4,
