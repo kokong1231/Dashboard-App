@@ -20,6 +20,7 @@ export const MEDIA_PROBE_JS = `(function(){
   function scan(){
     try {
       var els = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
+      if (typeof window.__forceMute === 'boolean') els.forEach(function(m){ if (m.muted !== window.__forceMute) m.muted = window.__forceMute; });
       var playing = els.some(function(m){ return !m.paused && !m.ended && m.readyState > 2 && m.currentTime > 0; });
       var md = navigator.mediaSession && navigator.mediaSession.metadata;
       var msg = JSON.stringify({

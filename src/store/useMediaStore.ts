@@ -34,7 +34,10 @@ interface MediaState {
   now: NowPlaying | null;
   log: MediaLogEntry[];
   hydrated: boolean;
+  /** 미디어 음소거 (다섯 손가락 터치·버튼으로 전환) */
+  muted: boolean;
 
+  toggleMute: () => void;
   hydrate: () => Promise<void>;
   open: (id: MediaServiceId) => void;
   close: () => void;
@@ -126,6 +129,9 @@ export const useMediaStore = create<MediaState>((set, get) => {
     now: null,
     log: [],
     hydrated: false,
+    muted: false,
+
+    toggleMute: () => set({ muted: !get().muted }),
 
     hydrate: async () => {
       if (get().hydrated) return;

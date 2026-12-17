@@ -129,7 +129,11 @@ export default function SwipeTabs({
             scrollEnabled={!tabs[index]?.capturesHorizontalGestures}
             showsHorizontalScrollIndicator={false}
             onMomentumScrollEnd={onMomentumEnd}
-            contentOffset={{ x: initialIndex * size.w, y: 0 }}
+            contentOffset={{ x: index * size.w, y: 0 }}
+            // 폭이 바뀌면(미디어 전체화면 전환 등) 현재 탭 위치로 다시 맞춘다
+            onContentSizeChange={() =>
+              scrollRef.current?.scrollTo({ x: index * size.w, animated: false })
+            }
             keyboardShouldPersistTaps="handled"
           >
             {tabs.map((t, i) => (

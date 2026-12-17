@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -11,7 +11,7 @@ import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-we
 import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
 import GlowBox from './GlowBox';
 import EqualizerBars from './EqualizerBars';
-import { COLORS, FONTS, RADIUS, SPACING } from '@/theme';
+import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '@/theme';
 import {
   MEDIA_SERVICES,
   MediaService,
@@ -79,6 +79,7 @@ function Elapsed({ since }: { since: string }) {
 
 function NowPlayingBar() {
   const now = useMediaStore(s => s.now);
+  const muted = useMediaStore(s => s.muted);
   if (!now || (!now.playing && !now.title)) return null;
   return (
     <Animated.View entering={FadeIn.duration(300)} style={styles.npBar}>
@@ -86,6 +87,7 @@ function NowPlayingBar() {
         <EqualizerBars active={now.playing} height={11} color={COLORS.textOnPrimary} bars={3} />
         <Text style={styles.npBadgeText}>{now.playing ? '재생 중' : '일시정지'}</Text>
       </View>
+      {muted && <Text style={styles.npMuted}>🔇 음소거</Text>}
       <View style={{ flex: 1 }}>
         <Text style={styles.npTitle} numberOfLines={1}>
           {now.title || '제목을 불러오는 중'}
@@ -134,6 +136,21 @@ function ServicePlayer({ svc }: { svc: MediaService }) {
   const expanded = useMediaStore(s => s.expanded);
   const setExpanded = useMediaStore(s => s.setExpanded);
   const close = useMediaStore(s => s.close);
+  const muted = useMediaStore(s => s.muted);
+  const toggleMute = useMediaStore(s => s.toggleMute);
+  const [askFull, setAskFull] = useState(false);
+
+  // 음소거 상태를 페이지 안 모든 video/audio 에 반영 (프로브가 새 요소에도 계속 적용)
+  const applyMute = useCallback(
+    (m: boolean) =>
+      webRef.current?.injectJavaScript(
+        `window.__forceMute=${m};document.querySelectorAll('video,audio').forEach(function(e){e.muted=${m};});true;`,
+      ),
+    [],
+  );
+  useEffect(() => {
+    applyMute(muted);
+  }, [muted, applyMute]);
 
   useEffect(() => {
     if (!isLoading) return;
@@ -177,9 +194,10 @@ function ServicePlayer({ svc }: { svc: MediaService }) {
       />
       <IconBtn
         label={expanded ? '⤡' : '⤢'}
-        onPress={() => setExpanded(!expanded)}
+        onPress={() => (expanded ? setExpanded(false) : setAskFull(true))}
         active={expanded}
       />
+      <IconBtn label={muted ? '🔇' : '🔊'} onPress={toggleMute} active={muted} />
       <IconBtn label="✕" onPress={close} />
     </View>
   );
@@ -208,10 +226,43 @@ function ServicePlayer({ svc }: { svc: MediaService }) {
         onLoadProgress={e => {
           if (e.nativeEvent.progress >= READY_PROGRESS) setIsLoading(false);
         }}
-        onLoadEnd={() => setIsLoading(false)}
-        onNavigationStateChange={(nav: WebViewNavigation) => setCanGoBack(nav.canGoBack)}
+        onLoadEnd={() => {
+          setIsLoading(false);
+          applyMute(useMediaStore.getState().muted);
+        }}
+        onNavigationStateChange={(nav: WebViewNavigation) => {
+          setCanGoBack(nav.canGoBack);
+          const r = svc.promoRedirect;
+          if (r && r.match.test(nav.url)) {
+            webRef.current?.injectJavaScript(`location.replace(${JSON.stringify(r.to)}); true;`);
+          }
+        }}
       />
       <NowPlayingBar />
+      {askFull && (
+        <Animated.View entering={FadeIn.duration(180)} style={styles.modalBackdrop}>
+          <Animated.View entering={ZoomIn.springify().damping(14)} style={styles.modal}>
+            <Text style={styles.modalTitle}>전체화면으로 볼까요?</Text>
+            <Text style={styles.modalBody}>
+              {`${svc.name}을(를) 대시보드 전체 크기로 펼쳐요.\n뒤로가기나 ⤡ 버튼으로 돌아올 수 있어요.`}
+            </Text>
+            <View style={styles.modalBtns}>
+              <TouchableOpacity style={styles.modalCancel} onPress={() => setAskFull(false)}>
+                <Text style={styles.modalCancelText}>취소</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalOk}
+                onPress={() => {
+                  setAskFull(false);
+                  setExpanded(true);
+                }}
+              >
+                <Text style={styles.modalOkText}>전체화면</Text>
+              </TouchableOpacity>
+            </View>
+          </Animated.View>
+        </Animated.View>
+      )}
       {isLoading && (
         <View style={styles.loadingOverlay} pointerEvents="none">
           <Animated.View
@@ -320,6 +371,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.textOnPrimary,
   },
+  npMuted: { fontFamily: FONTS.sansMedium, fontSize: 11, fontWeight: '700', color: COLORS.warning },
   npTitle: {
     fontFamily: FONTS.sansMedium,
     fontSize: FONTS.sizes.xs,
@@ -335,6 +387,65 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: SPACING.md,
     backgroundColor: 'rgba(8,11,20,0.92)',
+  },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(8,11,20,0.72)',
+  },
+  modal: {
+    width: '80%',
+    maxWidth: 340,
+    borderRadius: RADIUS.lg,
+    padding: SPACING.lg,
+    gap: SPACING.sm,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    ...SHADOWS.elevated,
+  },
+  modalTitle: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: FONTS.sizes.md,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  modalBody: {
+    fontFamily: FONTS.sans,
+    fontSize: FONTS.sizes.xs,
+    color: COLORS.textSecondary,
+    lineHeight: 19,
+  },
+  modalBtns: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: SPACING.sm,
+    marginTop: SPACING.sm,
+  },
+  modalCancel: {
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surfaceHighlight,
+  },
+  modalCancelText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: FONTS.sizes.xs,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  modalOk: {
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.primary,
+  },
+  modalOkText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: FONTS.sizes.xs,
+    fontWeight: '700',
+    color: COLORS.textOnPrimary,
   },
   loadingIcon: {
     width: 64,
