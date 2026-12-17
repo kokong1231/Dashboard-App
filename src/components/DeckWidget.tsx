@@ -32,12 +32,20 @@ function PairForm() {
   const [host, setHost] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const submit = async () => {
     if (busy) return;
     setBusy(true);
     await pair(host, code);
-    setBusy(false);
+    // 짝맺기에 성공하면 이 폼이 언마운트된다
+    if (mounted.current) setBusy(false);
   };
 
   return (
@@ -142,13 +150,16 @@ export default function DeckWidget() {
   const [menu, setMenu] = useState<'closed' | 'menu' | 'address'>('closed');
   const [addr, setAddr] = useState('');
   const [addrBad, setAddrBad] = useState(false);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const errTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
 
   useEffect(() => {
-    const list = timers.current;
+    mounted.current = true;
+    const map = timers.current;
     return () => {
-      list.forEach(clearTimeout);
+      mounted.current = false;
+      Object.values(map).forEach(clearTimeout);
       if (errTimer.current) clearTimeout(errTimer.current);
     };
   }, []);
@@ -156,17 +167,17 @@ export default function DeckWidget() {
   const onPress = useCallback(
     async (b: DeckButton) => {
       const res = await run(b.id);
+      if (!mounted.current) return;
       setFlash(f => ({ ...f, [b.id]: res.ok ? 'ok' : 'fail' }));
-      timers.current.push(
-        setTimeout(
-          () =>
-            setFlash(f => {
-              const rest = { ...f };
-              delete rest[b.id];
-              return rest;
-            }),
-          res.ok ? OK_FLASH_MS : ERROR_MS,
-        ),
+      clearTimeout(timers.current[b.id]);
+      timers.current[b.id] = setTimeout(
+        () =>
+          setFlash(f => {
+            const rest = { ...f };
+            delete rest[b.id];
+            return rest;
+          }),
+        res.ok ? OK_FLASH_MS : ERROR_MS,
       );
       if (!res.ok) {
         setError(`${b.label}: ${res.error ?? '실행하지 못했습니다'}`);
