@@ -31,7 +31,12 @@ async function api(method, path, body) {
   const headers = {};
   if (method !== 'GET') headers['X-OhsDeck'] = '1';
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    return { ok: false, status: 0, json: null }; // 에이전트가 꺼져 있거나 재시작 중
+  }
   let json = null;
   try { json = await res.json(); } catch { /* 본문 없음 */ }
   return { ok: res.ok, status: res.status, json };
@@ -45,6 +50,7 @@ let appsError = '';
 let appQuery = '';
 let recording = false;
 let expiresAt = 0;
+let connError = false;
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -58,6 +64,8 @@ function clean(b) {
 }
 const isDirty = (i) => JSON.stringify(clean(draft[i])) !== JSON.stringify(clean(saved[i]));
 const anyDirty = () => draft.some((_, i) => isDirty(i));
+
+const errText = (r) => (r.status === 0 ? '에이전트에 연결할 수 없습니다' : (r.json && r.json.error) || String(r.status));
 
 function setStatus(text, cls) {
   const s = $('status');
@@ -88,7 +96,7 @@ function renderInfo(st) {
       h('button', { class: 'danger', onclick: async () => {
         if (!confirm(`"${d.name}" 연결을 해제할까요?`)) return;
         const r = await api('DELETE', `/settings/devices/${encodeURIComponent(d.id)}`);
-        if (!r.ok) setStatus('기기 해제 실패', 'err');
+        if (!r.ok) setStatus(`기기 해제 실패: ${errText(r)}`, 'err');
         refresh();
       } }, '해제')));
   }
@@ -98,10 +106,12 @@ function renderInfo(st) {
 }
 
 function perm(el, ok, kind) {
-  el.replaceChildren(ok
-    ? h('span', { class: 'ok' }, '허용됨')
-    : h('span', { class: 'warn' }, '허용 안 됨 '),
-  ok ? null : h('button', { onclick: () => api('POST', `/settings/privacy/${kind}`) }, '설정 열기'));
+  el.replaceChildren(...(ok
+    ? [h('span', { class: 'ok' }, '허용됨')]
+    : [h('span', { class: 'warn' }, '허용 안 됨 '), h('button', { onclick: async () => {
+      const r = await api('POST', `/settings/privacy/${kind}`);
+      if (!r.ok) setStatus(`설정을 열지 못했습니다: ${errText(r)}`, 'err');
+    } }, '설정 열기')]));
 }
 
 function tickCode() {
@@ -114,6 +124,7 @@ async function refresh() {
     const r = await api('GET', '/settings/state');
     if (!r.ok) throw new Error(String(r.status));
     renderInfo(r.json);
+    if (connError) { connError = false; setStatus(''); }
     if (!saved.length) {
       saved = clone(r.json.buttons);
       draft = clone(r.json.buttons);
@@ -121,6 +132,7 @@ async function refresh() {
       renderEditor();
     }
   } catch {
+    connError = true;
     setStatus('에이전트에 연결할 수 없습니다', 'err');
   }
 }
@@ -325,11 +337,16 @@ async function save() {
   setStatus('저장 중...');
   const r = await api('PUT', '/settings/buttons', draft.map(clean));
   if (!r.ok) {
-    setStatus(`저장 실패: ${(r.json && r.json.error) || r.status}`, 'err');
+    setStatus(`저장 실패: ${errText(r)}`, 'err');
     return false;
   }
   const st = await api('GET', '/settings/state');
-  if (st.ok) { saved = clone(st.json.buttons); draft = clone(st.json.buttons); }
+  if (!st.ok) {
+    setStatus(`저장됐지만 상태를 다시 읽지 못했습니다: ${errText(st)}`, 'warn');
+    return true;
+  }
+  saved = clone(st.json.buttons);
+  draft = clone(st.json.buttons);
   renderGrid();
   renderEditor();
   setStatus('저장됨', 'ok');
@@ -341,7 +358,7 @@ async function runNow() {
   if (anyDirty() && !(await save())) return;
   const r = await api('POST', `/settings/buttons/${encodeURIComponent(id)}/run`);
   if (r.ok && r.json && r.json.ok) setStatus('실행했습니다', 'ok');
-  else setStatus(`실행 실패: ${(r.json && r.json.error) || r.status}`, 'err');
+  else setStatus(`실행 실패: ${errText(r)}`, 'err');
 }
 
 $('save').addEventListener('click', save);
