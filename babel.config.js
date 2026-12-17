@@ -14,7 +14,7 @@ module.exports = {
         moduleName: '@env',
         path: '.env.jin',
         safe: false,
-        allowUndefined: false,
+        allowUndefined: true,
       },
     ],
     'react-native-reanimated/plugin', // must be last

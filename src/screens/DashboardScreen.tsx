@@ -7,18 +7,48 @@ import HeaderBar from '@/components/HeaderBar';
 import WeatherWidget from '@/components/WeatherWidget';
 import CalendarWidget from '@/components/CalendarWidget';
 import ShortcutWidget from '@/components/ShortcutWidget';
-import CanvasWidget from '@/components/CanvasWidget';
+// import CanvasWidget from '@/components/CanvasWidget'; // 캔버스 임시 비활성화 (사용 빈도 낮음)
+import LiveLinkWidget from '@/components/LiveLinkWidget';
+import MediaDeckWidget from '@/components/MediaDeckWidget';
+import EqualizerBars from '@/components/EqualizerBars';
+import SwipeTabs, { SwipeTab } from '@/components/SwipeTabs';
+import { useMediaStore } from '@/store/useMediaStore';
+import { useLinkStore } from '@/store/useLinkStore';
 import ClaudeMonitorWidget from '@/components/ClaudeMonitorWidget';
 import { COLORS, SPACING } from '@/theme';
 import { useInterval } from '@/hooks/useInterval';
 
+// 탭 라벨 옆 재생 표시 — 날씨 탭을 보고 있어도 미디어 재생 여부를 알 수 있다
+function MediaTabBadge() {
+  const playing = useMediaStore(s => !!s.now?.playing);
+  return playing ? <EqualizerBars active height={10} bars={3} color={COLORS.success} /> : null;
+}
+
+// 좌측 상단: 날씨 ↔ 미디어 (탭 전환 + 좌우 스와이프)
+const LEFT_TOP_TABS: SwipeTab[] = [
+  { key: 'weather', label: '날씨', render: () => <WeatherWidget /> },
+  {
+    key: 'media',
+    label: '미디어',
+    render: () => <MediaDeckWidget />,
+    lazy: true,
+    capturesHorizontalGestures: true,
+    Badge: MediaTabBadge,
+  },
+];
+
 export default function DashboardScreen() {
   const fetchWeather = useWeatherStore(s => s.fetch);
   const fetchClaude = useClaudeStore(s => s.fetch);
+  const hydrateMedia = useMediaStore(s => s.hydrate);
+  const initLink = useLinkStore(s => s.init);
+  // 미디어를 펼치면 좌측 컬럼만 남긴다 (WebView 는 다시 마운트되지 않아 재생이 이어진다)
+  const expanded = useMediaStore(s => s.expanded);
 
   useEffect(() => {
     fetchWeather();
     fetchClaude();
+    hydrateMedia().finally(initLink);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -35,27 +65,37 @@ export default function DashboardScreen() {
 
         <View style={styles.columns}>
           {/* Left: Weather + Calendar */}
-          <Animated.View entering={SlideInLeft.duration(500).delay(150)} style={styles.colLeft}>
+          <Animated.View
+            entering={SlideInLeft.duration(500).delay(150)}
+            style={[styles.colLeft, expanded && styles.colFull]}
+          >
             <View style={styles.leftStack}>
               <View style={styles.weatherArea}>
-                <WeatherWidget />
+                <SwipeTabs tabs={LEFT_TOP_TABS} />
               </View>
-              <View style={styles.calendarArea}>
+              <View style={[styles.calendarArea, expanded && styles.hidden]}>
                 <CalendarWidget />
               </View>
             </View>
           </Animated.View>
 
           {/* Center: 단축키 치트시트 */}
-          <Animated.View entering={FadeInUp.duration(500).delay(300)} style={styles.colCenter}>
+          <Animated.View
+            entering={FadeInUp.duration(500).delay(300)}
+            style={[styles.colCenter, expanded && styles.hidden]}
+          >
             <ShortcutWidget />
           </Animated.View>
 
           {/* Right: News + Claude Monitor */}
-          <Animated.View entering={SlideInRight.duration(500).delay(150)} style={styles.colRight}>
+          <Animated.View
+            entering={SlideInRight.duration(500).delay(150)}
+            style={[styles.colRight, expanded && styles.hidden]}
+          >
             <View style={styles.rightStack}>
               <View style={styles.newsArea}>
-                <CanvasWidget />
+                {/* <CanvasWidget /> */}
+                <LiveLinkWidget />
               </View>
               <View style={styles.sysArea}>
                 <ClaudeMonitorWidget />
@@ -86,12 +126,14 @@ const styles = StyleSheet.create({
   colLeft: { flex: 22 },
   colCenter: { flex: 38 },
   colRight: { flex: 28 },
+  colFull: { flex: 1 },
+  hidden: { display: 'none' },
 
   leftStack: { flex: 1, gap: SPACING.sm },
   weatherArea: { flex: 6 },
   calendarArea: { flex: 4 },
 
   rightStack: { flex: 1, gap: SPACING.sm },
-  newsArea: { flex: 4 },
-  sysArea: { flex: 6 },
+  newsArea: { flex: 5 },
+  sysArea: { flex: 5 },
 });
