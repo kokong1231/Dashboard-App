@@ -1,5 +1,6 @@
 package com.ohsdashboard
 
+import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -16,8 +17,17 @@ class MainActivity : ReactActivity() {
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 
+  // 폰(짧은 변 600dp 미만)은 펫 채팅 화면 — 세로 고정, 시스템 바 표시, 화면 꺼짐 허용.
+  // 태블릿은 기존 대시보드 — 가로, 몰입 모드, 화면 켜둠. (JS 의 utils/device.ts 와 같은 기준)
+  private val isPhone: Boolean
+    get() = resources.configuration.smallestScreenWidthDp < 600
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    requestedOrientation =
+        if (isPhone) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     super.onCreate(savedInstanceState)
+    if (isPhone) return
     // Keep screen on while the app is in the foreground
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     // Start in immersive fullscreen (hides both status bar and nav bar)
@@ -26,7 +36,7 @@ class MainActivity : ReactActivity() {
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) {
+    if (hasFocus && !isPhone) {
       applyImmersiveMode()
     }
   }

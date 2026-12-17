@@ -12,6 +12,7 @@ import MatrixBackground from '@/components/MatrixBackground';
 import { useDecodeText } from '@/hooks/useDecodeText';
 import { RootStackParamList } from '@/navigation/RootNavigator';
 import { COLORS, FONTS, SPACING } from '@/theme';
+import { isPhone } from '@/utils/device';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Splash'>;
 
@@ -24,7 +25,10 @@ const FADE_AT = 1900;
 const FADE_MS = 350;
 const NAV_AT = FADE_AT + FADE_MS;
 
-const TITLE = 'OHS DASHBOARD';
+const PHONE = isPhone();
+// 폰은 대시보드 대신 펫 채팅으로 간다
+const TITLE = PHONE ? 'PET LINK' : 'OHS DASHBOARD';
+const NEXT = PHONE ? 'PetChat' : 'Home';
 
 export default function SplashScreen({ navigation }: Props) {
   const title = useDecodeText(TITLE, DECODE_MS, DECODE_AT);
@@ -39,7 +43,7 @@ export default function SplashScreen({ navigation }: Props) {
     );
     rootOpacity.value = withDelay(FADE_AT, withTiming(0, { duration: FADE_MS }));
 
-    const id = setTimeout(() => navigation.replace('Home'), NAV_AT);
+    const id = setTimeout(() => navigation.replace(NEXT), NAV_AT);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -24,7 +24,7 @@ export const SPRITE_W = 16 * P;
 export const SPRITE_H = 16 * P;
 const SCREEN_W = Dimensions.get('window').width;
 
-const BODY = [
+export const BODY = [
   '.......y........',
   '.......o........',
   '.....oooooo.....',
@@ -41,17 +41,17 @@ const BODY = [
   '.obbbbbssbbbbbo.',
   '.obbbbbbbbbbbbo.',
 ];
-const HEM_A = '.oo..oo..oo..oo.';
-const HEM_B = '...oo..oo..oo...';
-const HEM_Y = 15;
-const EYES: [number, number][] = [
+export const HEM_A = '.oo..oo..oo..oo.';
+export const HEM_B = '...oo..oo..oo...';
+export const HEM_Y = 15;
+export const EYES: [number, number][] = [
   [5, 7],
   [5, 8],
   [10, 7],
   [10, 8],
 ];
 
-const PALETTE: Record<string, string> = {
+export const PALETTE: Record<string, string> = {
   o: '#2A1840',
   y: '#FFE27A',
   g: '#9FD3FF',

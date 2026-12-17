@@ -33,7 +33,7 @@ import { usePrankStore } from '@/store/usePrankStore';
 // 얼굴은 후드 그림자에 가려 있고, 그 안에서 네온 초록 눈만 은은하게 빛난다.
 
 const P = 3;
-const BODY = [
+export const BODY = [
   '.....oooooo.....',
   '...ookkkkkkoo...',
   '..okhhkkkkkkko..',
@@ -55,7 +55,7 @@ const SPRITE_W = 16 * P;
 const SPRITE_H = 16 * P;
 
 // 홀로그램 톤 — 반투명 초록 위에 밝은 외곽선
-const PALETTE: Record<string, string> = {
+export const PALETTE: Record<string, string> = {
   o: '#39ff14',
   k: 'rgba(0, 200, 80, 0.38)',
   h: 'rgba(140, 255, 180, 0.75)',
@@ -66,11 +66,11 @@ const PALETTE: Record<string, string> = {
   t: '#00ffff',
 };
 
-type Px = [number, number, string];
+export type Px = [number, number, string];
 const px = (pts: [number, number][], c: string): Px[] => pts.map(([x, y]): Px => [x, y, c]);
 
 // 후드 끈 — 두 프레임을 번갈아 보여 살랑이게
-const STRINGS = px(
+export const STRINGS = px(
   [
     [5, 12],
     [10, 12],
@@ -81,14 +81,14 @@ const STRINGS = px(
   ],
   's',
 );
-const TIPS_A = px(
+export const TIPS_A = px(
   [
     [5, 15],
     [10, 15],
   ],
   't',
 );
-const TIPS_B = px(
+export const TIPS_B = px(
   [
     [4, 15],
     [11, 15],
@@ -162,8 +162,8 @@ const BANDS: [number, number][] = [
 
 // ── 그림자 속 네온 눈 ─────────────────────────────────────────────────────────
 // 후드 그림자 안에서 가로로 긴 초록 눈 두 개가 은은하게 숨 쉬듯 빛난다.
-const EYE_ROW = 8;
-const EYES_X = [5, 9];
+export const EYE_ROW = 8;
+export const EYES_X = [5, 9];
 
 interface EyeVals {
   eye: SharedValue<number>;
