@@ -11,12 +11,20 @@ const DEFAULT_LOCATION: GeoLocation = {
   timezone: 'Asia/Seoul',
 };
 
+// 앱 시작 직후 권한 팝업이 뜨면 대시보드 진입 애니메이션이 멈춰
+// 좌·우 컬럼이 화면 밖에 남는 문제가 있어, 진입 애니메이션이 끝난 뒤에 묻는다
+const APP_START = Date.now();
+const INTRO_ANIMATION_MS = 1500;
+
 async function requestLocationPermission(): Promise<boolean> {
   if (Platform.OS !== 'android') return true;
   try {
-    const granted = await PermissionsAndroid.request(
-      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-    );
+    const perm = PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION;
+    // 이미 허용돼 있으면 팝업 없이 바로 진행
+    if (await PermissionsAndroid.check(perm)) return true;
+    const wait = INTRO_ANIMATION_MS - (Date.now() - APP_START);
+    if (wait > 0) await new Promise<void>(r => setTimeout(r, wait));
+    const granted = await PermissionsAndroid.request(perm);
     return granted === PermissionsAndroid.RESULTS.GRANTED;
   } catch {
     return false;

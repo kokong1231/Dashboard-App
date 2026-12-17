@@ -1,8 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useBatteryLevel, usePowerState } from 'react-native-device-info';
 import { useClock } from '@/hooks/useClock';
 import { useDecodeText } from '@/hooks/useDecodeText';
+import { useMediaStore } from '@/store/useMediaStore';
 import BlinkCursor from './BlinkCursor';
 import { COLORS, FONTS, SPACING } from '@/theme';
 
@@ -46,6 +47,21 @@ function Clock() {
   );
 }
 
+// 12시 방향 음소거 상태 — 탭하면 전환 (다섯 손가락 터치와 동일)
+function MuteStatus() {
+  const muted = useMediaStore(st => st.muted);
+  const toggle = useMediaStore(st => st.toggleMute);
+  return (
+    <View style={styles.center} pointerEvents="box-none">
+      <Pressable onPress={toggle} hitSlop={8} style={[styles.muteBox, muted && styles.muteBoxOn]}>
+        <Text style={[styles.muteText, muted && styles.muteTextOn]}>
+          {muted ? 'AUDIO::MUTED' : 'AUDIO::ON'}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function HeaderBar() {
   const title = useDecodeText('OHS_DASHBOARD', 1100, 500);
 
@@ -57,6 +73,8 @@ function HeaderBar() {
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.version}> v1.0</Text>
       </View>
+
+      <MuteStatus />
 
       {/* Right: datetime + battery */}
       <View style={styles.sectionRight}>
@@ -86,6 +104,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
   },
+  center: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  muteBox: {
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: COLORS.greenFaint,
+  },
+  muteBoxOn: {
+    borderColor: COLORS.amber,
+    backgroundColor: 'rgba(255, 176, 0, 0.12)',
+  },
+  muteText: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.xs,
+    color: COLORS.greenDim,
+    letterSpacing: 2,
+  },
+  muteTextOn: { color: COLORS.amber, fontWeight: '700' },
   sectionRight: {
     flex: 1,
     flexDirection: 'row',
