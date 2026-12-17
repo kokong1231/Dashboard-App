@@ -34,6 +34,8 @@ import {
 } from '@/store/useLinkStore';
 import { computeStats, formatDuration, formatElapsed } from '@/utils/mediaStats';
 import type { PersonInsight } from '@/api/mediaInsightApi';
+import { useCrossLinkStore } from '@/store/useCrossLinkStore';
+import BlinkCursor from './BlinkCursor';
 
 // ── Small pieces ──────────────────────────────────────────────────────────────
 
@@ -226,6 +228,52 @@ function PersonCard({ who, isMe, now, log, status, insight, pending, tick, index
   );
 }
 
+// ── Cross-match ───────────────────────────────────────────────────────────────
+
+/**
+ * 둘의 취향 궁합. 새로 써질 땐 두 펫이 링크로 연결돼 대화하는 동안 한 글자씩 작성된다.
+ */
+function CrossMatch({ text, stamp }: { text: string; stamp: string }) {
+  const phase = useCrossLinkStore(s => s.phase);
+  const shown = useCrossLinkStore(s => s.shown);
+  const crossText = useCrossLinkStore(s => s.text);
+  const live = phase !== 'idle' && crossText === text;
+  const waiting = live && (phase === 'summon' || phase === 'arrive');
+  const writing = live && phase === 'talk';
+
+  return (
+    <Animated.View
+      key={stamp}
+      entering={FadeIn.duration(700)}
+      style={[styles.together, live && styles.togetherLive]}
+    >
+      <View style={styles.togetherHead}>
+        <Text style={styles.togetherTag}>{'⇄ CROSS-MATCH'}</Text>
+        <View style={{ flex: 1 }} />
+        {waiting ? (
+          <PulseText style={styles.togetherState} duration={450}>
+            {'LINKING jin.pet..'}
+          </PulseText>
+        ) : writing ? (
+          <PulseText style={styles.togetherState} duration={700}>
+            {'ohs ⇄ jin WRITING'}
+          </PulseText>
+        ) : null}
+      </View>
+      {waiting ? (
+        <Text style={styles.togetherWait}>{'> 링크 연결 대기 중'}</Text>
+      ) : writing ? (
+        <Text style={styles.togetherText}>
+          {text.slice(0, shown)}
+          <BlinkCursor size={FONTS.sizes.xs} color={COLORS.cyan} char="▌" />
+        </Text>
+      ) : (
+        <Text style={styles.togetherText}>{text}</Text>
+      )}
+    </Animated.View>
+  );
+}
+
 // ── Widget ────────────────────────────────────────────────────────────────────
 
 function statusOf(now: NowPlaying | null, presence: 'live' | 'wait' | 'unknown', stale: boolean) {
@@ -303,14 +351,7 @@ function LiveLinkWidget() {
         </View>
 
         {insight?.together ? (
-          <Animated.View
-            key={insight.generatedAt}
-            entering={FadeIn.duration(700)}
-            style={styles.together}
-          >
-            <Text style={styles.togetherTag}>{'⇄ CROSS-MATCH'}</Text>
-            <Text style={styles.togetherText}>{insight.together}</Text>
-          </Animated.View>
+          <CrossMatch text={insight.together} stamp={insight.generatedAt} />
         ) : null}
 
         <View style={styles.footer}>
@@ -459,6 +500,19 @@ const styles = StyleSheet.create({
     padding: SPACING.sm,
     gap: 3,
   },
+  togetherLive: {
+    borderColor: COLORS.cyan,
+    borderStyle: 'solid',
+    backgroundColor: 'rgba(0, 255, 255, 0.04)',
+  },
+  togetherHead: { flexDirection: 'row', alignItems: 'center' },
+  togetherState: {
+    fontFamily: mono,
+    fontSize: FONTS.sizes.xs - 3,
+    color: COLORS.cyan,
+    letterSpacing: 1,
+  },
+  togetherWait: { fontFamily: mono, fontSize: FONTS.sizes.xs, color: COLORS.greenDim },
   togetherTag: {
     fontFamily: mono,
     fontSize: FONTS.sizes.xs - 2,

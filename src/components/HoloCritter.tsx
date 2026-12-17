@@ -24,6 +24,7 @@ import {
   sectionRects,
 } from '@/utils/sectionRects';
 import { DiagLevel, DiagLine, runDiagnostics, summarize } from '@/utils/diagnostics';
+import { LIVE_LINK_SECTION, useCrossLinkStore } from '@/store/useCrossLinkStore';
 
 // ── 도트 스프라이트 ───────────────────────────────────────────────────────────
 // 후드를 푹 눌러쓴 동그란 머리. 몸 없이 머리만 홀로그램으로 투사된다. 16×16 픽셀, 한 픽셀 = P dp.
@@ -964,6 +965,10 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+  const hiddenRef = useRef(hidden);
+  useEffect(() => {
+    hiddenRef.current = hidden;
+  }, [hidden]);
   const diagRef = useRef<() => void>(() => {});
   const closeDiagRef = useRef<() => void>(() => {});
   const extendDiagRef = useRef<() => void>(() => {});
@@ -1217,6 +1222,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     };
 
     const next = () => {
+      if (scene) return;
       const list = sections();
       if (list.length === 0) return later(next, 2000);
       let g = groundFor(section);
@@ -1283,12 +1289,90 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       }
     };
 
-    // ── 잡아서 옮기기 ────────────────────────────────────────────────────────
     let held = false;
     let grabStart = { x: 0, y: 0 };
 
+    // ── 크로스 매치 링크: 라이브 링크로 가서 jin 의 펫을 맞이한다 ─────────────
+    let scene = false;
+    const GUEST_GAP = 74;
+
+    const summon = () => {
+      const g = groundFor(LIVE_LINK_SECTION);
+      if (!g || held || hiddenRef.current) {
+        useCrossLinkStore.getState().abort();
+        return;
+      }
+      scene = true;
+      closeDiagRef.current();
+      stopTravel();
+      stopTicker();
+      if (timer) clearTimeout(timer);
+      cancelAnimation(x);
+      cancelAnimation(y);
+      cancelAnimation(rot);
+      rot.set(withSpring(0, { damping: 10 }));
+      sink.set(withSpring(0, { damping: 10 }));
+      pos = { x: x.get(), y: y.get() };
+
+      // 내 자리는 왼쪽, 손님 자리는 오른쪽 옆
+      let hx = g.minX + (g.maxX - g.minX) * 0.28;
+      let gx = hx + GUEST_GAP;
+      if (gx > g.maxX) {
+        gx = g.maxX;
+        hx = Math.max(g.minX, gx - GUEST_GAP);
+      }
+      const arrive = () => {
+        face.set(1);
+        setMode('talk');
+        setBubble('rx: jin.pet…');
+        lookX.set(withTiming(0.7, { duration: 300 }));
+        useCrossLinkStore.getState().hostReady({ x: hx, y: g.y }, { x: gx, y: g.y });
+      };
+      setMode('move');
+      if (section === LIVE_LINK_SECTION && Math.abs(hx - pos.x) < 160) {
+        setBubble('link req!');
+        moveTo(hx, g.y, Math.max(400, (Math.abs(hx - pos.x) / 90) * 1000), arrive);
+      } else {
+        section = LIVE_LINK_SECTION;
+        teleportTo(hx, g.y, arrive);
+      }
+    };
+
+    const unsubCross = useCrossLinkStore.subscribe((st, prev) => {
+      if (st.phase === 'summon' && (prev.phase !== 'summon' || prev.key !== st.key)) {
+        summon();
+        return;
+      }
+      if (!scene) return;
+      if (st.line !== prev.line) {
+        if (st.line?.who === 'host') {
+          setBubble(st.line.text);
+          rot.set(
+            withSequence(
+              withTiming(-6, { duration: 90 }),
+              withTiming(6, { duration: 120 }),
+              withTiming(0, { duration: 100 }),
+            ),
+          );
+        } else {
+          setBubble(null);
+        }
+      }
+      if (st.phase === 'leave' && prev.phase !== 'leave') {
+        setBubble('ack ✓');
+      }
+      if (st.phase === 'idle') {
+        scene = false;
+        markVisited(LIVE_LINK_SECTION);
+        lookX.set(withTiming(0, { duration: 300 }));
+        settle([900, 1600]);
+      }
+    });
+
+    // ── 잡아서 옮기기 ────────────────────────────────────────────────────────
+
     grabRef.current = () => {
-      if (held) return;
+      if (held || scene) return;
       held = true;
       closeDiagRef.current();
       stopTravel();
@@ -1362,12 +1446,14 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       }, dur);
     };
 
-    later(next, 2200);
+    if (useCrossLinkStore.getState().phase === 'summon') summon();
+    else later(next, 2200);
     return () => {
       if (timer) clearTimeout(timer);
       stopTicker();
+      unsubCross();
     };
-  }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve, glitch, warp]);
+  }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve, glitch, warp, lookX]);
 
   // 살짝 탭 → 보호막, 끌면 → 잡아서 옮기기
   // eslint-disable-next-line react-hooks/refs

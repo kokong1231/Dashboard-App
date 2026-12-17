@@ -28,6 +28,8 @@ import NewsWidget from '@/components/NewsWidget';
 import SysMonitorWidget from '@/components/SysMonitorWidget';
 import GitPushToast from '@/components/GitPushToast';
 import HoloCritter from '@/components/HoloCritter';
+import CrossLinkGuest from '@/components/CrossLinkGuest';
+import CrossLinkToast from '@/components/CrossLinkToast';
 import { COLORS, SPACING } from '@/theme';
 import { useInterval } from '@/hooks/useInterval';
 import { useHourlyBrief } from '@/hooks/useHourlyBrief';
@@ -203,10 +205,13 @@ export default function DashboardScreen() {
 
       {/* 섹션을 넘나들며 오염된 신호를 패치하는 홀로그램 후드 캐릭터 (미디어 전체화면 중엔 숨김) */}
       <HoloCritter hidden={expanded} />
+      {/* 크로스 매치가 새로 써질 때 jin 대시보드에서 전송돼 오는 몽글이 */}
+      <CrossLinkGuest hidden={expanded} />
       <ScanBeam />
       <GitPushToast />
       <DigitalReveal />
       <MuteToast />
+      <CrossLinkToast />
     </View>
   );
 }
