@@ -1,4 +1,16 @@
-import { isValidCode, nextConnOnError, normalizeHost, shouldRefetchDeck } from '../src/utils/deck';
+import {
+  clampPageIndex,
+  deckPages,
+  DeckButton,
+  DeckPage,
+  isCompactGrid,
+  isValidCode,
+  nextConnOnError,
+  normalizeHost,
+  resolvePageIndex,
+  shouldRefetchDeck,
+  swipePageIndex,
+} from '../src/utils/deck';
 
 const status = (version: string) => ({ version, running: [], accessibility: true });
 
@@ -41,5 +53,73 @@ describe('shouldRefetchDeck', () => {
     expect(shouldRefetchDeck(null, status('v1'))).toBe(true);
     expect(shouldRefetchDeck('v1', status('v2'))).toBe(true);
     expect(shouldRefetchDeck('v1', status('v1'))).toBe(false);
+  });
+});
+
+const btn = (slot: number): DeckButton => ({
+  slot,
+  id: `b${slot}`,
+  type: 'empty',
+  label: '',
+  hasIcon: false,
+});
+const pg = (id: string): DeckPage => ({
+  id,
+  name: id,
+  rows: 1,
+  cols: 2,
+  buttons: [btn(0), btn(1)],
+});
+
+describe('deckPages', () => {
+  it('returns pages, or [] without a deck', () => {
+    const pages = [pg('a'), pg('b')];
+    expect(deckPages({ version: 'v', pages })).toBe(pages);
+    expect(deckPages(null)).toEqual([]);
+  });
+  it('wraps a legacy (pre-pages) payload as one 2x4 page', () => {
+    const buttons = Array.from({ length: 8 }, (_, i) => btn(i));
+    const legacy = { version: 'v', buttons } as unknown as Parameters<typeof deckPages>[0];
+    expect(deckPages(legacy)).toEqual([{ id: 'legacy', name: '1', rows: 2, cols: 4, buttons }]);
+  });
+});
+
+describe('clampPageIndex', () => {
+  it('keeps index within 0..count-1', () => {
+    expect(clampPageIndex(2, 3)).toBe(2);
+    expect(clampPageIndex(5, 3)).toBe(2);
+    expect(clampPageIndex(-1, 3)).toBe(0);
+    expect(clampPageIndex(3, 0)).toBe(0);
+  });
+});
+
+describe('resolvePageIndex', () => {
+  const pages = [pg('a'), pg('b'), pg('c')];
+  it('follows the page id when it still exists', () => {
+    expect(resolvePageIndex(pages, { id: 'c', index: 0 })).toBe(2);
+  });
+  it('falls back to the clamped index when the page is gone', () => {
+    expect(resolvePageIndex(pages, { id: 'zzz', index: 1 })).toBe(1);
+    expect(resolvePageIndex(pages, { id: 'zzz', index: 7 })).toBe(2);
+    expect(resolvePageIndex(pages, { id: null, index: 0 })).toBe(0);
+  });
+});
+
+describe('swipePageIndex', () => {
+  it('swipe left goes to the next page, right to the previous, past threshold only', () => {
+    expect(swipePageIndex(0, -80, 3)).toBe(1);
+    expect(swipePageIndex(1, 80, 3)).toBe(0);
+    expect(swipePageIndex(1, -20, 3)).toBe(1);
+    expect(swipePageIndex(2, -80, 3)).toBe(2);
+    expect(swipePageIndex(0, 80, 3)).toBe(0);
+  });
+});
+
+describe('isCompactGrid', () => {
+  it('is compact for 5+ columns or 3+ rows', () => {
+    expect(isCompactGrid(2, 4)).toBe(false);
+    expect(isCompactGrid(2, 5)).toBe(true);
+    expect(isCompactGrid(3, 4)).toBe(true);
+    expect(isCompactGrid(1, 2)).toBe(false);
   });
 });

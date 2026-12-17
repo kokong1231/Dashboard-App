@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -11,10 +12,17 @@ import {
 import GlowBox from './GlowBox';
 import { createDeckApi } from '@/api/deckApi';
 import { useDeckStore } from '@/store/useDeckStore';
-import { DeckButton } from '@/utils/deck';
+import {
+  DeckButton,
+  deckPages,
+  isCompactGrid,
+  resolvePageIndex,
+  swipePageIndex,
+} from '@/utils/deck';
 import { COLORS, FONTS, SPACING } from '@/theme';
 
-const COLS = 4;
+// 셀 누름(탭)과 구분되도록 이만큼 가로로 움직여야 페이지 스와이프로 잡는다
+const SWIPE_CAPTURE_PX = 20;
 const OK_FLASH_MS = 300;
 const ERROR_MS = 2500;
 
@@ -86,11 +94,12 @@ interface CellProps {
   live: boolean;
   accessibility: boolean;
   dim: boolean;
+  compact: boolean;
   version: string | undefined;
   onPress: (b: DeckButton) => void;
 }
 
-function Cell({ button, flash, live, accessibility, dim, version, onPress }: CellProps) {
+function Cell({ button, flash, live, accessibility, dim, compact, version, onPress }: CellProps) {
   const host = useDeckStore(s => s.host);
   const token = useDeckStore(s => s.token);
   const [failedKey, setFailedKey] = useState<string | null>(null);
@@ -100,6 +109,7 @@ function Cell({ button, flash, live, accessibility, dim, version, onPress }: Cel
     return <View style={[styles.cell, styles.cellEmpty]} />;
   }
 
+  const glyphStyle = [styles.glyph, compact && styles.glyphSm];
   const icon =
     button.type === 'app' && button.hasIcon && host && failedKey !== iconKey
       ? createDeckApi(host, token ?? undefined).iconSource(button.id, version)
@@ -120,24 +130,27 @@ function Cell({ button, flash, live, accessibility, dim, version, onPress }: Cel
         (icon ? (
           <Image
             source={icon}
-            style={styles.icon}
+            style={compact ? styles.iconSm : styles.icon}
             resizeMode="contain"
             onError={() => setFailedKey(iconKey)}
           />
         ) : (
-          <Text style={styles.glyph}>▣</Text>
+          <Text style={glyphStyle}>▣</Text>
         ))}
       {button.type === 'shortcut' && (
-        <Text style={styles.glyph} numberOfLines={1} adjustsFontSizeToFit>
+        <Text style={glyphStyle} numberOfLines={1} adjustsFontSizeToFit>
           {button.keysLabel ?? '⌨'}
         </Text>
       )}
-      {button.type === 'url' && <Text style={styles.glyph}>↗</Text>}
-      <Text style={styles.label} numberOfLines={1}>
+      {button.type === 'url' && <Text style={glyphStyle}>↗</Text>}
+      {button.type === 'text' && <Text style={glyphStyle}>¶</Text>}
+      <Text style={[styles.label, compact && styles.labelSm]} numberOfLines={1}>
         {button.label}
       </Text>
       {live && <View style={styles.live} />}
-      {button.type === 'shortcut' && !accessibility && <Text style={styles.warn}>⚠</Text>}
+      {(button.type === 'shortcut' || button.type === 'text') && !accessibility && (
+        <Text style={styles.warn}>⚠</Text>
+      )}
     </Pressable>
   );
 }
@@ -161,6 +174,11 @@ export default function DeckWidget() {
   const [menu, setMenu] = useState<'closed' | 'menu' | 'address'>('closed');
   const [addr, setAddr] = useState('');
   const [addrBad, setAddrBad] = useState(false);
+  // 보고 있는 페이지: id 로 따라가고, 그 페이지가 사라지면 같은 위치(범위 안)로
+  const [pageSel, setPageSel] = useState<{ id: string | null; index: number }>({
+    id: null,
+    index: 0,
+  });
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const errTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
@@ -214,6 +232,35 @@ export default function DeckWidget() {
     [run, showError],
   );
 
+  const pages = useMemo(() => deckPages(deck), [deck]);
+  const pageIndex = resolvePageIndex(pages, pageSel);
+  const page = pages[pageIndex];
+  const nRows = page?.rows ?? 2;
+  const nCols = page?.cols ?? 4;
+  const compact = isCompactGrid(nRows, nCols);
+  const bySlot = new Map<number, DeckButton>(page?.buttons.map(b => [b.slot, b]) ?? []);
+  const rows = Array.from({ length: nRows }, (_, r) =>
+    Array.from({ length: nCols }, (_, c) => bySlot.get(r * nCols + c)),
+  );
+  const selectPage = (i: number) => setPageSel({ id: pages[i]?.id ?? null, index: i });
+
+  const gridPan = useMemo(
+    () =>
+      PanResponder.create({
+        // 페이지가 2개 이상일 때만 가로 스와이프를 가로챈다 (셀 탭은 그대로)
+        onMoveShouldSetPanResponderCapture: (_, g) =>
+          pages.length > 1 &&
+          Math.abs(g.dx) > SWIPE_CAPTURE_PX &&
+          Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderRelease: (_, g) => {
+          const next = swipePageIndex(pageIndex, g.dx, pages.length);
+          if (next !== pageIndex) setPageSel({ id: pages[next]?.id ?? null, index: next });
+        },
+      }),
+    [pages, pageIndex],
+  );
+
   const unpaired = conn === 'unpaired';
   const dotColor =
     conn === 'online' ? COLORS.green : conn === 'offline' ? COLORS.red : COLORS.amber;
@@ -250,9 +297,6 @@ export default function DeckWidget() {
     </View>
   );
 
-  const bySlot = new Map<number, DeckButton>();
-  deck?.buttons.forEach(b => bySlot.set(b.slot, b));
-  const rows = [0, 1].map(r => Array.from({ length: COLS }, (_, c) => bySlot.get(r * COLS + c)));
   const offline = conn === 'offline';
 
   const submitAddr = async () => {
@@ -318,17 +362,37 @@ export default function DeckWidget() {
               <Text style={styles.offlineText}>OFFLINE · RETRY</Text>
             </TouchableOpacity>
           )}
-          <View style={styles.grid}>
+          {pages.length > 1 && (
+            <View style={styles.pageStrip}>
+              {pages.map((p, i) => (
+                <Pressable
+                  key={p.id}
+                  onPress={() => selectPage(i)}
+                  hitSlop={4}
+                  style={[styles.pageTab, i === pageIndex && styles.pageTabActive]}
+                >
+                  <Text
+                    style={[styles.pageTabText, i === pageIndex && styles.pageTabTextActive]}
+                    numberOfLines={1}
+                  >
+                    {p.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+          <View style={styles.grid} {...gridPan.panHandlers}>
             {rows.map((row, r) => (
               <View key={r} style={styles.row}>
                 {row.map((b, c) => (
                   <Cell
-                    key={r * COLS + c}
+                    key={`${page?.id}:${r * nCols + c}`}
                     button={b}
                     flash={b ? flash[b.id] : undefined}
                     live={!!b && running.includes(b.id)}
                     accessibility={accessibility}
                     dim={offline}
+                    compact={compact}
                     version={deck?.version}
                     onPress={onPress}
                   />
@@ -376,12 +440,25 @@ const styles = StyleSheet.create({
   cellFail: { borderColor: COLORS.red, borderWidth: 2 },
   dim: { opacity: 0.4 },
   icon: { width: 36, height: 36 },
+  iconSm: { width: 24, height: 24 },
   glyph: {
     color: COLORS.green,
     fontFamily: FONTS.mono,
     fontSize: FONTS.sizes.lg,
     maxWidth: '100%',
   },
+  glyphSm: { fontSize: FONTS.sizes.sm },
+  labelSm: { fontSize: 10 },
+  pageStrip: { flexDirection: 'row', gap: SPACING.xs, flexWrap: 'wrap' },
+  pageTab: {
+    borderWidth: 1,
+    borderColor: COLORS.borderDim,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 1,
+  },
+  pageTabActive: { borderColor: COLORS.borderBright, backgroundColor: COLORS.greenFaint },
+  pageTabText: { color: COLORS.greenDim, fontFamily: FONTS.mono, fontSize: FONTS.sizes.xs },
+  pageTabTextActive: { color: COLORS.green },
   label: {
     color: COLORS.white,
     fontFamily: FONTS.mono,
