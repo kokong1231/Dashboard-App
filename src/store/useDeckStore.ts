@@ -32,6 +32,8 @@ interface DeckState {
   setHost: (hostInput: string) => Promise<boolean>;
   run: (id: string) => Promise<{ ok: boolean; error?: string }>;
   unpair: () => Promise<void>;
+  /** 다음 주기를 기다리지 않고 상태를 한 번 바로 확인한다 (RETRY 용) */
+  refresh: () => void;
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -185,6 +187,10 @@ export const useDeckStore = create<DeckState>((set, get) => {
           .catch(() => {});
       }
       return result;
+    },
+
+    refresh: () => {
+      if (get().token) poll();
     },
 
     unpair: async () => {

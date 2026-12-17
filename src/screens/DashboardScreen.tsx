@@ -22,6 +22,7 @@ import EqualizerBars from '@/components/EqualizerBars';
 import SwipeTabsPanel, { SwipeTab } from '@/components/SwipeTabsPanel';
 import CalendarWidget from '@/components/CalendarWidget';
 import NotionWidget from '@/components/NotionWidget';
+import DeckWidget, { DeckTabBadge } from '@/components/DeckWidget';
 import TechBriefWidget from '@/components/TechBriefWidget';
 import NewsWidget from '@/components/NewsWidget';
 import SysMonitorWidget from '@/components/SysMonitorWidget';
@@ -47,6 +48,17 @@ const LEFT_TOP_TABS: SwipeTab[] = [
     capturesHorizontalGestures: true,
     Badge: MediaTabBadge,
   },
+];
+
+// 중앙 상단 패널: Notion ↔ Mac 덱 탭 (Notion 보드는 카드 드래그가 있어 가로 제스처를 직접 쓴다)
+const CENTER_TOP_TABS: SwipeTab[] = [
+  {
+    key: 'notion',
+    label: 'NOTION',
+    render: () => <NotionWidget />,
+    capturesHorizontalGestures: true,
+  },
+  { key: 'deck', label: 'DECK', render: () => <DeckWidget />, lazy: true, Badge: DeckTabBadge },
 ];
 
 export default function DashboardScreen() {
@@ -155,7 +167,7 @@ export default function DashboardScreen() {
           >
             <View style={styles.centerStack}>
               <GlitchView style={styles.notionArea} seed={3}>
-                <NotionWidget />
+                <SwipeTabsPanel tabs={CENTER_TOP_TABS} />
               </GlitchView>
               <GlitchView style={styles.briefArea} seed={4}>
                 <TechBriefWidget />

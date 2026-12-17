@@ -104,9 +104,19 @@ android {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
             signingConfig signingConfigs.debug
+            // 같은 Wi-Fi 의 Mac 에이전트(http) 와 통신하기 위해 릴리스도 cleartext 허용
+            manifestPlaceholders = [usesCleartextTraffic: "true"]
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
+    }
+}
+
+// RN gradle plugin 이 finalizeDsl 에서 release 의 usesCleartextTraffic 를 "false" 로 덮어쓰므로,
+// 그보다 나중에 등록되는 finalizeDsl 에서 다시 "true" 로 되돌린다 (Mac Deck 은 http 로 통신)
+androidComponents {
+    finalizeDsl { ext ->
+        ext.buildTypes.getByName("release").manifestPlaceholders.put("usesCleartextTraffic", "true")
     }
 }
 
