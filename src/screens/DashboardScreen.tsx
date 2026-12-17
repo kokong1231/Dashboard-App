@@ -12,6 +12,7 @@ import LiveLinkWidget from '@/components/LiveLinkWidget';
 import MediaDeckWidget from '@/components/MediaDeckWidget';
 import EqualizerBars from '@/components/EqualizerBars';
 import SwipeTabs, { SwipeTab } from '@/components/SwipeTabs';
+import SectionFx from '@/components/SectionFx';
 import { useMediaStore } from '@/store/useMediaStore';
 import { useLinkStore } from '@/store/useLinkStore';
 import ClaudeMonitorWidget from '@/components/ClaudeMonitorWidget';
@@ -70,12 +71,12 @@ export default function DashboardScreen() {
             style={[styles.colLeft, expanded && styles.colFull]}
           >
             <View style={styles.leftStack}>
-              <View style={styles.weatherArea}>
+              <SectionFx style={styles.weatherArea} seed={1} critter={!expanded}>
                 <SwipeTabs tabs={LEFT_TOP_TABS} />
-              </View>
-              <View style={[styles.calendarArea, expanded && styles.hidden]}>
+              </SectionFx>
+              <SectionFx style={[styles.calendarArea, expanded && styles.hidden]} seed={2}>
                 <CalendarWidget />
-              </View>
+              </SectionFx>
             </View>
           </Animated.View>
 
@@ -84,7 +85,9 @@ export default function DashboardScreen() {
             entering={FadeInUp.duration(500).delay(300)}
             style={[styles.colCenter, expanded && styles.hidden]}
           >
-            <ShortcutWidget />
+            <SectionFx style={styles.fill} seed={3}>
+              <ShortcutWidget />
+            </SectionFx>
           </Animated.View>
 
           {/* Right: News + Claude Monitor */}
@@ -93,13 +96,13 @@ export default function DashboardScreen() {
             style={[styles.colRight, expanded && styles.hidden]}
           >
             <View style={styles.rightStack}>
-              <View style={styles.newsArea}>
+              <SectionFx style={styles.newsArea} seed={4}>
                 {/* <CanvasWidget /> */}
                 <LiveLinkWidget />
-              </View>
-              <View style={styles.sysArea}>
+              </SectionFx>
+              <SectionFx style={styles.sysArea} seed={5}>
                 <ClaudeMonitorWidget />
-              </View>
+              </SectionFx>
             </View>
           </Animated.View>
         </View>
@@ -128,6 +131,7 @@ const styles = StyleSheet.create({
   colRight: { flex: 28 },
   colFull: { flex: 1 },
   hidden: { display: 'none' },
+  fill: { flex: 1 },
 
   leftStack: { flex: 1, gap: SPACING.sm },
   weatherArea: { flex: 6 },

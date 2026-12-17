@@ -17,7 +17,8 @@ import { onInsightUsage } from '@/api/mediaInsightUsage';
 const SOCKET_URL = 'https://socket.jihun.site';
 export const MY_WHO = 'kj';
 export const PARTNER_WHO = 'ohs';
-export const NAMES: Record<string, string> = { ohs: 'OHS', kj: 'KJ' };
+// 화면·분석에 쓰는 닉네임 (소켓 식별자 ohs/kj 는 기존 캔버스와 호환되게 유지)
+export const NAMES: Record<string, string> = { ohs: 'ohs', kj: 'jin' };
 
 // ── Timing ────────────────────────────────────────────────────────────────────
 
