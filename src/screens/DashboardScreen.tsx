@@ -9,6 +9,7 @@ import { useClaudeStore } from '@/store/useClaudeStore';
 import { useTechBriefStore } from '@/store/useTechBriefStore';
 import { useMediaStore } from '@/store/useMediaStore';
 import { useLinkStore } from '@/store/useLinkStore';
+import { useDeckStore } from '@/store/useDeckStore';
 import MuteToast from '@/components/MuteToast';
 import MatrixBackground from '@/components/MatrixBackground';
 import HeaderBar from '@/components/HeaderBar';
@@ -92,6 +93,7 @@ export default function DashboardScreen() {
     fetchClaude();
     initTechBrief();
     hydrateMedia().finally(initLink);
+    useDeckStore.getState().init();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
