@@ -17,6 +17,7 @@ import RoamingCritter from '@/components/RoamingCritter';
 import CrossLinkGuest from '@/components/CrossLinkGuest';
 import CrossLinkToast from '@/components/CrossLinkToast';
 import PrankVisitor from '@/components/PrankVisitor';
+import ChatVisitor from '@/components/ChatVisitor';
 import PrankReport from '@/components/PrankReport';
 import { useMediaStore } from '@/store/useMediaStore';
 import { useLinkStore } from '@/store/useLinkStore';
@@ -140,6 +141,8 @@ export default function DashboardScreen() {
       <CrossLinkGuest hidden={expanded} />
       {/* 더블 탭 장난: 상대 펫이 장난치러 건너옴 / 내 펫이 다녀와서 보고 */}
       <PrankVisitor hidden={expanded} />
+      {/* ohs 가 폰으로 채팅하면 후드 캐릭터가 놀러와 그 말을 읽어 줌 */}
+      <ChatVisitor hidden={expanded} />
       <PrankReport hidden={expanded} />
       <MuteToast />
       <CrossLinkToast />
