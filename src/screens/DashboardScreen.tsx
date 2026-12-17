@@ -13,6 +13,7 @@ import MediaDeckWidget from '@/components/MediaDeckWidget';
 import EqualizerBars from '@/components/EqualizerBars';
 import SwipeTabs, { SwipeTab } from '@/components/SwipeTabs';
 import SectionFx from '@/components/SectionFx';
+import RoamingCritter from '@/components/RoamingCritter';
 import { useMediaStore } from '@/store/useMediaStore';
 import { useLinkStore } from '@/store/useLinkStore';
 import MuteToast from '@/components/MuteToast';
@@ -93,7 +94,7 @@ export default function DashboardScreen() {
             style={[styles.colLeft, expanded && styles.colFull]}
           >
             <View style={styles.leftStack}>
-              <SectionFx style={styles.weatherArea} seed={1} critter={!expanded}>
+              <SectionFx style={styles.weatherArea} seed={1}>
                 <SwipeTabs tabs={LEFT_TOP_TABS} />
               </SectionFx>
               <SectionFx style={[styles.calendarArea, expanded && styles.hidden]} seed={2}>
@@ -129,6 +130,8 @@ export default function DashboardScreen() {
           </Animated.View>
         </View>
       </Animated.View>
+      {/* 섹션들을 넘나드는 몽글이 (미디어 전체화면 중엔 숨김) */}
+      <RoamingCritter hidden={expanded} />
       <MuteToast />
     </View>
   );

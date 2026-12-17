@@ -270,16 +270,7 @@ function LiveLinkWidget() {
           </Animated.Text>
         ) : null}
 
-        <PersonCard
-          who={PARTNER_WHO}
-          isMe={false}
-          now={stale ? null : partner.now}
-          log={partner.log}
-          status={statusOf(partner.now, partner.presence, stale)}
-          insight={pick(PARTNER_WHO)}
-          tick={tick}
-          index={0}
-        />
+        {/* jin 앱에선 내(jin) 카드가 위 */}
         <PersonCard
           who={MY_WHO}
           isMe
@@ -287,6 +278,16 @@ function LiveLinkWidget() {
           log={myLog}
           status={statusOf(myNow, 'live', false)}
           insight={pick(MY_WHO)}
+          tick={tick}
+          index={0}
+        />
+        <PersonCard
+          who={PARTNER_WHO}
+          isMe={false}
+          now={stale ? null : partner.now}
+          log={partner.log}
+          status={statusOf(partner.now, partner.presence, stale)}
+          insight={pick(PARTNER_WHO)}
           tick={tick}
           index={1}
         />

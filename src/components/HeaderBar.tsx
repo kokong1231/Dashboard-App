@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useBatteryLevel, usePowerState } from 'react-native-device-info';
 import { useClock } from '@/hooks/useClock';
+import { useMediaStore } from '@/store/useMediaStore';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '@/theme';
 
 function BatteryIndicator() {
@@ -29,6 +30,22 @@ function BatteryIndicator() {
   );
 }
 
+// 12시 방향 음소거 상태 — 탭하면 전환 (다섯 손가락 터치와 동일)
+function MuteStatus() {
+  const muted = useMediaStore(st => st.muted);
+  const toggle = useMediaStore(st => st.toggleMute);
+  return (
+    <View style={styles.center} pointerEvents="box-none">
+      <Pressable onPress={toggle} hitSlop={8} style={[styles.mutePill, muted && styles.mutePillOn]}>
+        <Text style={styles.muteIcon}>{muted ? '🔇' : '🔊'}</Text>
+        <Text style={[styles.muteText, muted && styles.muteTextOn]}>
+          {muted ? '음소거 켜짐' : '소리 켜짐'}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 // Flower logo — 5-petal cherry blossom in purple
 function FlowerLogo() {
   return (
@@ -51,6 +68,8 @@ export default function HeaderBar() {
           <Text style={styles.subtitle}>Personal Space</Text>
         </View>
       </View>
+
+      <MuteStatus />
 
       {/* Right: battery + datetime */}
       <View style={styles.sectionRight}>
@@ -115,6 +134,34 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     opacity: 0.8,
   },
+  center: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mutePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+  },
+  mutePillOn: {
+    borderColor: COLORS.primaryLight,
+    backgroundColor: COLORS.primarySurface,
+  },
+  muteIcon: { fontSize: 13 },
+  muteText: {
+    fontFamily: FONTS.sans,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textHint,
+  },
+  muteTextOn: { color: COLORS.primaryLighter },
   sectionRight: {
     flex: 1,
     flexDirection: 'row',

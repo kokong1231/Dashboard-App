@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeOut, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useMediaStore } from '@/store/useMediaStore';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '@/theme';
 
@@ -28,8 +28,8 @@ export default function MuteToast() {
     <View style={styles.wrap} pointerEvents="none">
       <Animated.View
         key={String(shown)}
-        entering={ZoomIn.springify().damping(14)}
-        exiting={FadeOut.duration(250)}
+        entering={FadeIn.duration(150)}
+        exiting={FadeOut.duration(200)}
         style={styles.pill}
       >
         <Text style={styles.icon}>{shown ? '🔇' : '🔊'}</Text>
