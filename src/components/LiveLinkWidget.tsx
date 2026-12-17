@@ -12,7 +12,6 @@ import Animated, {
   Easing,
   FadeIn,
   FadeInUp,
-  ZoomIn,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -115,12 +114,7 @@ function PersonCard({ who, isMe, now, log, status, insight, tick, index }: CardP
   const accent = isMe ? COLORS.primary : COLORS.info;
 
   return (
-    <Animated.View
-      entering={FadeInUp.springify()
-        .damping(16)
-        .delay(100 * index)}
-      style={styles.card}
-    >
+    <Animated.View entering={FadeInUp.duration(400).delay(100 * index)} style={styles.card}>
       <View style={styles.cardHead}>
         <Avatar label={(NAMES[who] ?? who).slice(0, 3)} color={accent} live={status === 'onair'} />
         <View style={{ flex: 1 }}>
@@ -184,7 +178,7 @@ function PersonCard({ who, isMe, now, log, status, insight, tick, index }: CardP
         <View style={styles.titleBlock}>
           <Animated.View
             key={insight.title}
-            entering={ZoomIn.springify().damping(12)}
+            entering={FadeIn.duration(400)}
             style={styles.titleBadge}
           >
             <Text style={styles.titleSpark}>✦</Text>

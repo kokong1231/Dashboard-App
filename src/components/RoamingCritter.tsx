@@ -3,8 +3,10 @@ import { PanResponder, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
+  FadeIn,
   FadeOut,
   ZoomIn,
+  useAnimatedReaction,
   useAnimatedStyle,
   SharedValue,
   useSharedValue,
@@ -181,6 +183,63 @@ function EnergyMote({
   return <Animated.View style={[styles.mote, { left: MOTE_X[index] * SPRITE_W - P / 2 }, style]} />;
 }
 
+// ── 이동 경로 ────────────────────────────────────────────────────────────────
+
+interface TrailPoint {
+  x: number;
+  y: number;
+  t: number; // 곡선 위 진행도
+}
+
+const TRAIL_GAP = 16;
+
+/** 베지어 곡선을 일정 간격 점으로 나눈다 (스프라이트 밑단 기준) */
+function sampleCurve(c: number[]): TrailPoint[] {
+  const at = (v: number) => {
+    const u = 1 - v;
+    return {
+      x: u * u * c[0] + 2 * u * v * c[2] + v * v * c[4] + SPRITE_W / 2,
+      y: u * u * c[1] + 2 * u * v * c[3] + v * v * c[5] + SPRITE_H + 4,
+    };
+  };
+  const pts: TrailPoint[] = [];
+  let prev = at(0);
+  let acc = TRAIL_GAP;
+  for (let i = 1; i <= 120; i++) {
+    const v = i / 120;
+    const cur = at(v);
+    acc += Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    if (acc >= TRAIL_GAP && v < 0.97) {
+      pts.push({ ...cur, t: v });
+      acc = 0;
+    }
+    prev = cur;
+  }
+  return pts.slice(0, 90);
+}
+
+/** 연하게 그려졌다가, 몽글이가 지나가면 뒤에서부터 사라지는 점 */
+function TrailDot({
+  pt,
+  index,
+  progress,
+}: {
+  pt: TrailPoint;
+  index: number;
+  progress: SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => {
+    const passed = progress.value - pt.t;
+    return { opacity: passed > 0 ? Math.max(0, 0.32 * (1 - passed * 5)) : 0.32 };
+  });
+  return (
+    <Animated.View
+      entering={FadeIn.delay(index * 9).duration(220)}
+      style={[styles.trailDot, { left: pt.x - 1.5, top: pt.y - 1.5 }, style]}
+    />
+  );
+}
+
 // ── 행동 ─────────────────────────────────────────────────────────────────────
 
 const GRAWLIX = ['#@!$', '&%#!', '@#$%?!', '!!@#', '$#*!', '?!#@', '♪~', '…?', '!!'];
@@ -250,6 +309,23 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   const face = useSharedValue(1);
   const thrust = useSharedValue(0.6);
   const flow = useSharedValue(0);
+  // 섹션 간 이동 경로 (2차 베지어: 시작·제어·도착점) 와 진행도
+  const curve = useSharedValue([0, 0, 0, 0, 0, 0]);
+  const tp = useSharedValue(0);
+  const onCurve = useSharedValue(0);
+  const [trail, setTrail] = useState<{ key: number; pts: TrailPoint[] } | null>(null);
+
+  // 경로를 타는 동안은 진행도에 맞춰 위치를 곡선 위로 옮긴다
+  useAnimatedReaction(
+    () => tp.value,
+    v => {
+      if (!onCurve.value) return;
+      const c = curve.value;
+      const u = 1 - v;
+      x.set(u * u * c[0] + 2 * u * v * c[2] + v * v * c[4]);
+      y.set(u * u * c[1] + 2 * u * v * c[3] + v * v * c[5]);
+    },
+  );
 
   // 둥실거림·밑단 물결은 항상 UI 스레드에서 반복
   useEffect(() => {
@@ -301,6 +377,35 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
         lean.set(withSpring(0, { damping: 8 }));
         after();
       }, dur);
+    };
+
+    // 다른 섹션으로: 연한 경로를 먼저 그리고, 그 길을 타고 날아간다
+    const stopTravel = () => {
+      onCurve.set(0);
+      cancelAnimation(tp);
+      setTrail(null);
+    };
+    const travelTo = (tx: number, ty: number, dur: number, after: () => void) => {
+      const x0 = pos.x;
+      const y0 = pos.y;
+      const lift = Math.min(150, 50 + Math.abs(tx - x0) * 0.15);
+      const c = [x0, y0, (x0 + tx) / 2, Math.min(y0, ty) - lift, tx, ty];
+      curve.set(c);
+      tp.set(0);
+      setTrail({ key: Date.now(), pts: sampleCurve(c) });
+      face.set(tx < x0 ? -1 : 1);
+      later(() => {
+        lean.set(withTiming(tx < x0 ? -10 : 10, { duration: 250 }));
+        onCurve.set(1);
+        tp.set(withTiming(1, { duration: dur, easing: Easing.inOut(Easing.cubic) }));
+        later(() => {
+          onCurve.set(0);
+          pos = { x: tx, y: ty };
+          lean.set(withSpring(0, { damping: 8 }));
+          setTrail(null);
+          after();
+        }, dur + 30);
+      }, 650);
     };
 
     const settle = (ms: [number, number] = [500, 1500]) => {
@@ -375,7 +480,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
         section = id;
         setMode('move');
         setBubble(Math.random() < 0.6 ? pick(TRAVEL_TALK) : null);
-        moveTo(tx, tg.y, Math.min(4500, Math.max(1200, (dist / 160) * 1000)), () =>
+        travelTo(tx, tg.y, Math.min(5000, Math.max(1500, (dist / 150) * 1000)), () =>
           dustLevel(id) >= DUSTY ? clean() : settle(),
         );
       } else if (r < 0.55) {
@@ -415,6 +520,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     knockRef.current = () => {
       if (down) return;
       down = true;
+      stopTravel();
       if (timer) clearTimeout(timer);
       cancelAnimation(x);
       cancelAnimation(y);
@@ -445,6 +551,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     grabRef.current = () => {
       if (down || held) return;
       held = true;
+      stopTravel();
       if (timer) clearTimeout(timer);
       cancelAnimation(x);
       cancelAnimation(y);
@@ -509,7 +616,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [ready, x, y, rot, lean, sink, face]);
+  }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve]);
 
   // 살짝 탭 → 띵!, 끌면 → 잡아서 옮기기
   // eslint-disable-next-line react-hooks/refs
@@ -584,6 +691,13 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
         setTimeout(measureRoot, 1800);
       }}
     >
+      {ready && !hidden && trail && (
+        <View key={trail.key} style={StyleSheet.absoluteFill} pointerEvents="none">
+          {trail.pts.map((pt, i) => (
+            <TrailDot key={i} pt={pt} index={i} progress={tp} />
+          ))}
+        </View>
+      )}
       {ready && !hidden && (
         <Animated.View style={[styles.mover, moverStyle]} pointerEvents="box-none">
           <View style={styles.hover} pointerEvents="none">
@@ -656,6 +770,13 @@ export default memo(RoamingCritter);
 const styles = StyleSheet.create({
   mover: { position: 'absolute', left: 0, top: 0, width: SPRITE_W, alignItems: 'center' },
   sprite: { width: SPRITE_W, height: SPRITE_H },
+  trailDot: {
+    position: 'absolute',
+    width: 3,
+    height: 3,
+    borderRadius: 1,
+    backgroundColor: '#C9A7FF',
+  },
   hover: {
     position: 'absolute',
     top: SPRITE_H - 2,
