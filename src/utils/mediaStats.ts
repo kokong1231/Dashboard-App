@@ -42,11 +42,12 @@ export function computeStats(log: MediaLogEntry[]): MediaStats {
   return { totalSeconds: total, videoSeconds: video, musicSeconds: music, services, topTitles };
 }
 
+/** 누적 시간을 "1시간 20분" / "35분" 처럼 읽기 쉽게 */
 export function formatDuration(sec: number): string {
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
-  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
-  return `${m}m`;
+  if (h > 0) return m > 0 ? `${h}시간 ${m}분` : `${h}시간`;
+  return `${m}분`;
 }
 
 export function formatElapsed(sinceIso: string, nowMs = Date.now()): string {
