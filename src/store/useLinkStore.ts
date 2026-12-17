@@ -80,6 +80,25 @@ function emit(eventType: EventType, data: unknown = null) {
   socket?.emit('message', { key: 'broadcast', who: MY_WHO, eventType, data });
 }
 
+// ── 다른 기능이 같은 링크로 주고받는 이벤트 (펫 장난 등) ─────────────────────
+type ExtraListener = (eventType: string, data: unknown) => void;
+const extraListeners = new Set<ExtraListener>();
+
+/** 상대에게 임의 이벤트를 보낸다 — 연결돼 있지 않으면 false */
+export function emitLink(eventType: string, data: unknown = null): boolean {
+  if (!socket?.connected) return false;
+  socket.emit('message', { key: 'broadcast', who: MY_WHO, eventType, data });
+  return true;
+}
+
+/** 상대가 보낸 이벤트 중 라이브 링크가 다루지 않는 것을 받는다 */
+export function onLinkEvent(fn: ExtraListener) {
+  extraListeners.add(fn);
+  return () => {
+    extraListeners.delete(fn);
+  };
+}
+
 function nowKey(n: NowPlaying | null) {
   return n ? `${n.serviceId}|${n.title}|${n.playing ? 1 : 0}` : '-';
 }
@@ -245,6 +264,9 @@ export const useLinkStore = create<LinkState>((set, get) => {
             sendSnapshot(true);
             if (get().insight) emit('insight', get().insight);
             break;
+          default:
+            touchPartner({});
+            extraListeners.forEach(fn => fn(String(raw.eventType), raw.data));
         }
       });
 

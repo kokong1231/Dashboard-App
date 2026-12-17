@@ -2,6 +2,7 @@ import React, { useCallback, useRef } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import PetalRain from './PetalRain';
 import PollenDust from './PollenDust';
+import PrankSection from './PrankFx';
 import { RADIUS } from '@/theme';
 import { sectionRects } from '@/utils/sectionRects';
 
@@ -39,7 +40,8 @@ export default function SectionFx({ children, style, seed, petals = true }: Prop
         setTimeout(measure, 1800);
       }}
     >
-      {children}
+      {/* 상대 펫의 장난이 걸리면 내용물이 뒤집히거나 낙서가 덮인다 */}
+      <PrankSection seed={seed}>{children}</PrankSection>
       <PollenDust seed={seed} />
       {petals && <PetalRain seed={seed} />}
     </View>

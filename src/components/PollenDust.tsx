@@ -3,6 +3,8 @@ import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
+  SharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -10,13 +12,14 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { dustLevel, onClean } from '@/utils/sectionRects';
+import { dustLevel, onClean, sectionRects } from '@/utils/sectionRects';
+import { broomDir, broomSection, broomX } from '@/utils/broom';
 
 /**
  * 몽글이가 한동안 들르지 않은 섹션에 꽃잎이 소복소복 쌓인다.
  * 꽃잎은 위에서 빙글빙글 살랑이며 천천히 내려와 바닥에 겹겹이 쌓이고,
  * 쌓일수록 공중에 흩날리는 꽃잎도 조금씩 늘어난다.
- * 몽글이가 와서 청소하면 살짝 흩날리며 걷히고 반짝인다.
+ * 몽글이가 와서 청소하면 빗자루가 지나가는 자리부터 쓸려 날아가고, 끝에 반짝인다.
  */
 
 const PETALS = ['#FFB7C5', '#FFC0D8', '#FF99BB', '#F4A7D3', '#FFD1DC', '#FBE3EA'];
@@ -79,27 +82,67 @@ function makeGrains(seed: number): GrainSpec[] {
   });
 }
 
-/** 한 알갱이 — 활성화되면 위에서 흔들리며 내려와 자리를 잡는다 */
-function Grain({ g, active, w, h }: { g: GrainSpec; active: boolean; w: number; h: number }) {
+/** 빗자루 끝이 이 거리 안으로 오면 꽃잎이 쓸려 날아간다 */
+const BROOM_REACH = 20;
+
+/**
+ * 한 알갱이 — 활성화되면 위에서 흔들리며 내려와 자리를 잡는다.
+ * 몽글이의 빗자루가 지나가면 쓸어 가는 방향으로 톡 튀어 오르며 날아간다.
+ */
+function Grain({
+  g,
+  active,
+  w,
+  h,
+  seed,
+  left,
+}: {
+  g: GrainSpec;
+  active: boolean;
+  w: number;
+  h: number;
+  seed: number;
+  /** 섹션의 window x (청소 시작 때 갱신) */
+  left: SharedValue<number>;
+}) {
   const t = useSharedValue(0);
+  const kick = useSharedValue(0);
+  const kickDir = useSharedValue(1);
   useEffect(() => {
+    cancelAnimation(kick);
+    kick.set(0);
     if (active) t.set(withTiming(1, { duration: g.fallMs, easing: Easing.out(Easing.quad) }));
     else {
       cancelAnimation(t);
       t.set(0);
     }
-  }, [active, g.fallMs, t]);
+  }, [active, g.fallMs, t, kick]);
+
+  const gx = g.x * w + g.size / 2;
+  useAnimatedReaction(
+    () => broomSection.value === seed && Math.abs(broomX.value - left.value - gx) < BROOM_REACH,
+    (hit, was) => {
+      if (!hit || was || kick.get() > 0) return;
+      kickDir.set(broomDir.get());
+      kick.set(withTiming(1, { duration: 520 + (gx % 7) * 40, easing: Easing.out(Easing.quad) }));
+    },
+    [seed, gx],
+  );
 
   const drop = h * g.dropRatio;
   const style = useAnimatedStyle(() => {
     const v = t.value;
     const air = 1 - v;
+    const k = kick.value;
+    // 쓸려 갈 땐 앞으로 밀리며 포물선으로 튀어 올랐다 사라진다
+    const fly = k * (26 + (gx % 5) * 6) * kickDir.value;
+    const hop = Math.sin(k * Math.PI) * (14 + (gx % 3) * 6) + k * 6;
     return {
-      opacity: active ? Math.min(1, v * 5) * g.alpha : 0,
+      opacity: active ? Math.min(1, v * 5) * g.alpha * (1 - k) : 0,
       transform: [
-        { translateY: -air * drop },
-        { translateX: Math.sin(v * Math.PI * 2 * g.swayTurns) * g.sway * air },
-        { rotate: `${g.rest + g.spin * air}deg` },
+        { translateY: -air * drop - hop },
+        { translateX: Math.sin(v * Math.PI * 2 * g.swayTurns) * g.sway * air + fly },
+        { rotate: `${g.rest + g.spin * air + k * 300 * kickDir.value}deg` },
         // 떨어질 땐 뒤집히듯 납작해졌다 펴진다
         { scaleX: 0.55 + 0.45 * Math.abs(Math.cos(air * Math.PI * g.swayTurns)) },
       ],
@@ -227,6 +270,7 @@ function PollenDust({ seed }: { seed: number }) {
   const [level, setLevel] = useState(0);
   const [sparkRun, setSparkRun] = useState(0);
   const sweep = useSharedValue(1);
+  const left = useSharedValue(0);
 
   // 쌓이는 정도는 천천히 갱신 — 알갱이가 몇 개씩 나눠서 내려앉는다
   useEffect(() => {
@@ -240,7 +284,14 @@ function PollenDust({ seed }: { seed: number }) {
     () =>
       onClean((id, durMs) => {
         if (id !== seed) return;
-        sweep.set(withTiming(0, { duration: durMs, easing: Easing.inOut(Easing.quad) }));
+        left.set(sectionRects.get(seed)?.x ?? 0);
+        // 꽃잎은 빗자루가 지나가며 하나씩 쓸어 낸다 — 끝까지 남은 건 마지막에 살짝 걷힌다
+        sweep.set(
+          withDelay(
+            durMs * 0.8,
+            withTiming(0, { duration: durMs * 0.2, easing: Easing.inOut(Easing.quad) }),
+          ),
+        );
         setTimeout(() => {
           setLevel(0);
           setSparkRun(n => n + 1);
@@ -248,7 +299,7 @@ function PollenDust({ seed }: { seed: number }) {
           sweep.set(withDelay(120, withTiming(1, { duration: 0 })));
         }, durMs);
       }),
-    [seed, sweep],
+    [seed, sweep, left],
   );
 
   const sweepStyle = useAnimatedStyle(() => ({
@@ -267,7 +318,7 @@ function PollenDust({ seed }: { seed: number }) {
       {w > 0 && (
         <Animated.View style={[StyleSheet.absoluteFill, sweepStyle]}>
           {grains.map((g, i) => (
-            <Grain key={i} g={g} active={level > g.threshold} w={w} h={h} />
+            <Grain key={i} g={g} active={level > g.threshold} w={w} h={h} seed={seed} left={left} />
           ))}
           {level > 0.05 &&
             Array.from({ length: AIRBORNE }, (_, i) => (

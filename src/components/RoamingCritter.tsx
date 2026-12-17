@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, PanResponder, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -24,6 +24,8 @@ import {
   sectionRects,
 } from '@/utils/sectionRects';
 import { LIVE_LINK_SECTION, useCrossLinkStore } from '@/store/useCrossLinkStore';
+import { broomDir, broomSection, broomX } from '@/utils/broom';
+import { usePrankStore } from '@/store/usePrankStore';
 
 // ── 도트 스프라이트 ───────────────────────────────────────────────────────────
 // 동그란 우주 헬멧을 쓴 몽글이. 발 없이 둥실 떠다닌다. 16×16 픽셀, 한 픽셀 = P dp.
@@ -81,6 +83,7 @@ const EYES_X: Eye = [
 
 const SPRITE_W = 16 * P;
 const SPRITE_H = 16 * P;
+const SCREEN_W = Dimensions.get('window').width;
 
 const PALETTE: Record<string, string> = {
   o: '#2A1840',
@@ -258,7 +261,7 @@ const THRUST: Record<Mode, number> = {
   rest: 0.25,
   talk: 0.7,
   down: 0,
-  clean: 1,
+  clean: 0.5,
   held: 1.35,
 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -266,6 +269,137 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const CLEAN_TALK = ['#$%!', '@#*~', '!%&@', '*@#$!'];
 /** 이 이상 쌓여 있으면 도착하자마자 청소한다 */
 const DUSTY = 0.15;
+/** 청소할 땐 바닥 가까이 내려와 빗자루가 꽃잎 더미에 닿게 한다 */
+const CLEAN_DIP = 10;
+/** 빗자루 끝이 몸 중심에서 앞으로 나와 있는 거리 */
+const BROOM_REACH_X = SPRITE_W / 2 + 8;
+/** 한 번 쓸고 지나가는 속도 (px/s) */
+const SWEEP_SPEED = 170;
+
+// ── 도트 빗자루 ──────────────────────────────────────────────────────────────
+// 손잡이(갈색) + 묶음 끈(보라) + 솔(노랑). 몸 앞쪽 바닥에 대고 좌우로 쓱쓱 흔든다.
+
+const BROOM_ROWS = [
+  '...hh...',
+  '...hh...',
+  '...hh...',
+  '...hh...',
+  '...hh...',
+  '...hh...',
+  '...hh...',
+  '..bbbb..',
+  '.ssssss.',
+  '.sSsSss.',
+  'ssSssSss',
+  'sSssSsSs',
+];
+const BROOM_PALETTE: Record<string, string> = {
+  h: '#A0673A',
+  b: '#C9A7FF',
+  s: '#FFE27A',
+  S: '#E0B84A',
+};
+const BP = 2;
+const BROOM_W = 8 * BP;
+const BROOM_H = BROOM_ROWS.length * BP;
+
+const BroomPixels = memo(function BroomPixels() {
+  return (
+    <>
+      {BROOM_ROWS.map((row, y) => {
+        const runs: React.ReactNode[] = [];
+        let i = 0;
+        while (i < row.length) {
+          const ch = row[i];
+          let j = i;
+          while (j < row.length && row[j] === ch) j++;
+          if (ch !== '.') {
+            runs.push(
+              <View
+                key={`${y}-${i}`}
+                style={{
+                  position: 'absolute',
+                  left: i * BP,
+                  top: y * BP,
+                  width: (j - i) * BP,
+                  height: BP,
+                  backgroundColor: BROOM_PALETTE[ch],
+                }}
+              />,
+            );
+          }
+          i = j;
+        }
+        return runs;
+      })}
+    </>
+  );
+});
+
+const PUFF_COLORS = ['#FFB7C5', '#FFFFFF', '#FFD1DC', '#FF99BB', '#FBE3EA'];
+
+/** 솔 끝에서 앞으로 튀어 나가는 꽃잎 부스러기 */
+function SweepPuff({ index, flow }: { index: number; flow: SharedValue<number> }) {
+  const style = useAnimatedStyle(() => {
+    const ph = (flow.value * 1.3 + index / PUFF_COLORS.length) % 1;
+    return {
+      opacity: (1 - ph) * 0.95,
+      transform: [
+        { translateX: ph * (14 + index * 4) },
+        { translateY: -Math.sin(ph * Math.PI) * (8 + index * 3) },
+        { rotate: `${ph * 240}deg` },
+      ],
+    };
+  });
+  return (
+    <Animated.View
+      style={[styles.puff, { backgroundColor: PUFF_COLORS[index] }, style]}
+      pointerEvents="none"
+    />
+  );
+}
+
+/** 청소 중에만 나타나는 빗자루 + 부스러기 (몸이 바라보는 쪽으로 뒤집힌다) */
+function Broom({ face, flow }: { face: SharedValue<number>; flow: SharedValue<number> }) {
+  const swish = useSharedValue(0);
+  useEffect(() => {
+    swish.set(
+      withRepeat(withTiming(1, { duration: 230, easing: Easing.inOut(Easing.sin) }), -1, true),
+    );
+    return () => cancelAnimation(swish);
+  }, [swish]);
+  const flipStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: face.value }] }));
+  const armStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${-38 + swish.value * 26}deg` }],
+  }));
+  return (
+    <Animated.View
+      entering={FadeIn.duration(180)}
+      exiting={FadeOut.duration(200)}
+      style={[styles.broomBox, flipStyle]}
+      pointerEvents="none"
+    >
+      <Animated.View style={[styles.broomArm, armStyle]}>
+        <BroomPixels />
+      </Animated.View>
+      <View style={styles.puffs}>
+        {PUFF_COLORS.map((_, i) => (
+          <SweepPuff key={i} index={i} flow={flow} />
+        ))}
+      </View>
+    </Animated.View>
+  );
+}
+
+// ── 할 일 우선순위 ───────────────────────────────────────────────────────────
+// 하던 일(청소·크로스 매치·장난·수습)은 끝까지 하고, 그 사이 들어온 일은 우선순위대로 줄 세워 이어서 한다.
+// 돌아다니기·쉬기 같은 일상 행동은 언제든 끊고 할 일을 먼저 한다.
+type TaskKind = 'prankOut' | 'prankFix' | 'cross' | 'clean';
+const PRIO: Record<TaskKind, number> = { prankOut: 0, prankFix: 1, cross: 2, clean: 3 };
+/** 더블 탭 판정 간격 */
+const DOUBLE_TAP_MS = 280;
+const PLOT_TALK = ['히히…', '음흉♪', '뭐 하지~', '@#~♪', '몰래몰래'];
+const BUSY_TALK = ['잠깐만~!', '바빠♪', '이거 먼저!'];
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
@@ -303,6 +437,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   const grabRef = useRef<() => void>(() => {});
   const dragRef = useRef<(dx: number, dy: number, vx: number) => void>(() => {});
   const dropRef = useRef<() => void>(() => {});
+  const prankRef = useRef<() => void>(() => {});
 
   const x = useSharedValue(-100);
   const y = useSharedValue(-100);
@@ -319,6 +454,19 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   const tp = useSharedValue(0);
   const onCurve = useSharedValue(0);
   const [trail, setTrail] = useState<{ key: number; pts: TrailPoint[] } | null>(null);
+  // 오버레이의 window x — 빗자루 끝 위치를 화면 좌표로 바꿀 때 쓴다
+  const ox = useSharedValue(0);
+  const sweeping = useSharedValue(0);
+
+  // 청소하는 동안 빗자루 끝 위치를 꽃잎 더미에 흘려 보낸다
+  useAnimatedReaction(
+    () => (sweeping.value ? x.value + ox.value + SPRITE_W / 2 + face.value * BROOM_REACH_X : null),
+    v => {
+      if (v == null) return;
+      broomX.set(v);
+      broomDir.set(face.get());
+    },
+  );
 
   // 경로를 타는 동안은 진행도에 맞춰 위치를 곡선 위로 옮긴다
   useAnimatedReaction(
@@ -347,8 +495,9 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   }, [mode, thrust]);
 
   const measureRoot = () => {
-    rootRef.current?.measureInWindow((ox, oy) => {
-      originRef.current = { x: ox, y: oy };
+    rootRef.current?.measureInWindow((wx, wy) => {
+      originRef.current = { x: wx, y: wy };
+      ox.set(wx);
       setReady(true);
     });
   };
@@ -413,25 +562,76 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       }, 650);
     };
 
+    const endBroom = () => {
+      sweeping.set(0);
+      broomSection.set(-1);
+    };
+
+    // ── 할 일 큐 ────────────────────────────────────────────────────────────
+    let busy: TaskKind | null = null;
+    const queue: TaskKind[] = [];
+    let held = false;
+    let grabStart = { x: 0, y: 0 };
+    // 아래에서 채운다 (함수끼리 서로 부르기 때문)
+    const runners = {} as Record<TaskKind, () => void>;
+
+    /** 일상 행동을 끊고 지금 자리에서 멈춘다 */
+    const halt = () => {
+      endBroom();
+      stopTravel();
+      if (timer) clearTimeout(timer);
+      cancelAnimation(x);
+      cancelAnimation(y);
+      cancelAnimation(rot);
+      rot.set(withSpring(0, { damping: 10 }));
+      sink.set(withSpring(0, { damping: 10 }));
+      lean.set(withSpring(0, { damping: 8 }));
+      pos = { x: x.get(), y: y.get() };
+    };
+
+    const start = (k: TaskKind) => {
+      busy = k;
+      halt();
+      runners[k]();
+    };
+
+    /** 할 일을 맡긴다 — 바쁘면(청소 중·잡힘·띵!) 우선순위대로 줄 선다 */
+    const request = (k: TaskKind) => {
+      if (busy === k || queue.includes(k)) return;
+      if (busy || held || down) {
+        queue.push(k);
+        queue.sort((a, b) => PRIO[a] - PRIO[b]);
+        return;
+      }
+      start(k);
+    };
+
     const settle = (ms: [number, number] = [500, 1500]) => {
+      busy = null;
+      endBroom();
       setBubble(null);
       setMode('idle');
+      // 밀린 일이 있으면 바로 이어서
+      const queued = held || down ? undefined : queue.shift();
+      if (queued) return later(() => start(queued), 350);
       later(next, rand(ms[0], ms[1]));
     };
 
-    // 바닥을 좌우로 오가며 쓸기
+    // 바닥에 바짝 붙어 좌우로 오가며 쓸기 — 빗자루가 지나간 자리의 꽃잎이 쓸려 날아간다
+    const sweepPass = (g: { minX: number; maxX: number }) =>
+      Math.max(700, ((g.maxX - g.minX) / SWEEP_SPEED) * 1000);
     const sweep = (passes: number, after: () => void) => {
       const g = groundFor(section);
       if (!g || passes === 0) return after();
       const tx = pos.x < (g.minX + g.maxX) / 2 ? g.maxX : g.minX;
       rot.set(
         withRepeat(
-          withSequence(withTiming(-12, { duration: 140 }), withTiming(12, { duration: 140 })),
+          withSequence(withTiming(-7, { duration: 150 }), withTiming(7, { duration: 150 })),
           -1,
           true,
         ),
       );
-      moveTo(tx, g.y, Math.max(700, (Math.abs(tx - pos.x) / 220) * 1000), () =>
+      moveTo(tx, g.y + CLEAN_DIP, Math.max(600, (Math.abs(tx - pos.x) / SWEEP_SPEED) * 1000), () =>
         sweep(passes - 1, after),
       );
     };
@@ -439,22 +639,34 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     const clean = () => {
       const g = groundFor(section);
       if (!g || section == null) return settle();
+      // 청소는 끝까지 — 그 사이 온 크로스 매치·장난은 줄 서서 기다린다
+      busy = 'clean';
+      const id = section;
+      // 먼저 가까운 쪽 끝으로 가서, 반대쪽 끝까지 두 번 왕복하듯 쓴다
       const passes = 3;
-      const estimate = passes * Math.max(700, ((g.maxX - g.minX) / 220) * 1000) + 300;
+      const estimate = 450 + passes * sweepPass(g) + 300;
       setMode('clean');
       setBubble(pick(CLEAN_TALK));
-      cleanSection(section, estimate);
-      later(() => setBubble(null), 1600);
-      sweep(passes, () => {
-        cancelAnimation(rot);
-        rot.set(withSpring(0, { damping: 10 }));
-        setBubble('✧!✧');
-        later(() => settle([800, 1600]), 1300);
+      cleanSection(id, estimate);
+      broomSection.set(id);
+      sweeping.set(1);
+      const startX = pos.x < (g.minX + g.maxX) / 2 ? g.minX : g.maxX;
+      moveTo(startX, g.y + CLEAN_DIP, 450, () => {
+        setBubble(null);
+        sweep(passes, () => {
+          endBroom();
+          cancelAnimation(rot);
+          rot.set(withSpring(0, { damping: 10 }));
+          y.set(withSpring(g.y, { damping: 12 }));
+          pos = { x: pos.x, y: g.y };
+          setBubble('✧!✧');
+          later(() => settle([800, 1600]), 1300);
+        });
       });
     };
 
     const next = () => {
-      if (down || scene) return;
+      if (down || held || busy) return;
       const list = sections();
       if (list.length === 0) return later(next, 2000);
       let g = groundFor(section);
@@ -522,26 +734,16 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     };
 
     // ── 크로스 매치 링크: 라이브 링크로 날아가 ohs 의 펫을 맞이한다 ────────────
-    let held = false;
-    let grabStart = { x: 0, y: 0 };
-    let scene = false;
     const GUEST_GAP = 74;
 
     const summon = () => {
       const g = groundFor(LIVE_LINK_SECTION);
-      if (!g || held || down || hiddenRef.current) {
+      // 기다리는 사이 연출이 끝났으면(시간 초과) 다음 일로
+      if (useCrossLinkStore.getState().phase !== 'summon') return settle();
+      if (!g || hiddenRef.current) {
         useCrossLinkStore.getState().abort();
-        return;
+        return settle();
       }
-      scene = true;
-      stopTravel();
-      if (timer) clearTimeout(timer);
-      cancelAnimation(x);
-      cancelAnimation(y);
-      cancelAnimation(rot);
-      rot.set(withSpring(0, { damping: 10 }));
-      sink.set(withSpring(0, { damping: 10 }));
-      pos = { x: x.get(), y: y.get() };
 
       // 몽글이는 왼쪽, 손님 자리는 오른쪽 옆
       let hx = g.minX + (g.maxX - g.minX) * 0.28;
@@ -569,10 +771,10 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
 
     const unsubCross = useCrossLinkStore.subscribe((st, prev) => {
       if (st.phase === 'summon' && (prev.phase !== 'summon' || prev.key !== st.key)) {
-        summon();
+        request('cross');
         return;
       }
-      if (!scene) return;
+      if (busy !== 'cross') return;
       if (st.line !== prev.line) {
         if (st.line?.who === 'host') {
           setBubble(st.line.text);
@@ -589,16 +791,172 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       }
       if (st.phase === 'leave' && prev.phase !== 'leave') setBubble('또 와~ ♡');
       if (st.phase === 'idle') {
-        scene = false;
         markVisited(LIVE_LINK_SECTION);
         settle([900, 1600]);
       }
     });
 
+    // ── 장난 원정: 화면 오른쪽(ohs 대시보드 쪽)으로 날아갔다가 돌아온다 ────────
+    const prank = () => usePrankStore.getState();
+    let home = { x: 0, y: 0 };
+    let plotTicker: ReturnType<typeof setInterval> | null = null;
+    let fixTicker: ReturnType<typeof setInterval> | null = null;
+    const stopTickers = () => {
+      if (plotTicker) clearInterval(plotTicker);
+      if (fixTicker) clearInterval(fixTicker);
+      plotTicker = null;
+      fixTicker = null;
+    };
+    const offscreen = () => ({ x: SCREEN_W - (originRef.current?.x ?? 0) + 60, y: pos.y - 60 });
+
+    const depart = () => {
+      const plan = prank().out.plan;
+      stopTickers();
+      cancelAnimation(rot);
+      rot.set(withSpring(0, { damping: 10 }));
+      setMode('move');
+      setBubble(plan?.prankLines[0] ?? '히히♪');
+      home = { ...pos };
+      later(() => {
+        const o = offscreen();
+        travelTo(o.x, o.y, 1600, () => {
+          setBubble(null);
+          prank().departed();
+        });
+      }, 900);
+    };
+
+    const comeBack = () => {
+      const plan = prank().out.plan;
+      setMode('move');
+      travelTo(home.x, home.y, 1700, () => {
+        setMode('talk');
+        prank().returned();
+        // 깔깔대며 자랑
+        setBubble(plan?.brag ?? '다녀왔지롱♪');
+        rot.set(
+          withRepeat(
+            withSequence(withTiming(-10, { duration: 120 }), withTiming(10, { duration: 120 })),
+            6,
+            true,
+          ),
+        );
+        later(() => {
+          setBubble(plan?.prankLines[1] ?? '히히♪');
+          later(() => {
+            cancelAnimation(rot);
+            rot.set(withSpring(0, { damping: 10 }));
+            settle([1200, 2000]);
+          }, 2200);
+        }, 4200);
+      });
+    };
+
+    runners.prankOut = () => {
+      const ph = prank().out.phase;
+      if (ph === 'plotting') {
+        // 꼼지락거리며 작전 구상 — 장난이 정해지면 바로 출발
+        setMode('talk');
+        setBubble(pick(PLOT_TALK));
+        rot.set(
+          withRepeat(
+            withSequence(withTiming(-5, { duration: 200 }), withTiming(5, { duration: 200 })),
+            -1,
+            true,
+          ),
+        );
+        stopTickers();
+        plotTicker = setInterval(() => setBubble(pick(PLOT_TALK)), 1100);
+      } else if (ph === 'leaving') {
+        depart();
+      } else {
+        settle();
+      }
+    };
+
+    runners.prankFix = () => {
+      const st = prank().inc;
+      const plan = st.plan;
+      if (!plan || (st.phase !== 'pranked' && st.phase !== 'leave')) return settle();
+      const fixHere = () => {
+        const ms = prank().startFix();
+        if (!ms) return settle();
+        const g = groundFor(section);
+        const started = Date.now();
+        // 빗자루를 들고 좌우로 열심히 오가며 수습 (꽃잎은 건드리지 않는다)
+        setMode('clean');
+        setBubble(plan.victimLines[0] ?? '#@!$');
+        let n = 0;
+        stopTickers();
+        fixTicker = setInterval(() => {
+          n += 1;
+          const p = Math.min(1, (Date.now() - started) / ms);
+          const vl = plan.victimLines[Math.floor(n / 3) % plan.victimLines.length];
+          setBubble(n % 3 === 1 ? vl : `${plan.fixAction} ${Math.round(p * 100)}%`);
+        }, 700);
+        const finish = () => {
+          stopTickers();
+          prank().fixDone();
+          cancelAnimation(rot);
+          rot.set(withSpring(0, { damping: 10 }));
+          if (g) y.set(withSpring(g.y, { damping: 12 }));
+          if (g) pos = { x: pos.x, y: g.y };
+          setBubble('휴~ 다 고쳤다 ✧');
+          later(() => settle([800, 1600]), 1400);
+        };
+        if (!g) return later(finish, ms);
+        const passes = Math.max(2, Math.round(ms / sweepPass(g)));
+        sweep(passes, () => {
+          const left = ms - (Date.now() - started);
+          if (left > 50) later(finish, left);
+          else finish();
+        });
+      };
+      const g = groundFor(plan.section);
+      if (!g) return fixHere();
+      // 장난 친 섹션으로 허겁지겁
+      setMode('move');
+      setBubble('!?!?');
+      const tx = g.minX + (g.maxX - g.minX) * 0.3;
+      if (section === plan.section) {
+        moveTo(tx, g.y, Math.max(400, (Math.abs(tx - pos.x) / 160) * 1000), fixHere);
+      } else {
+        section = plan.section;
+        const dist = Math.hypot(tx - pos.x, g.y - pos.y);
+        travelTo(tx, g.y, Math.min(2600, Math.max(1000, (dist / 260) * 1000)), fixHere);
+      }
+    };
+    runners.cross = summon;
+    runners.clean = clean;
+
+    const unsubPrank = usePrankStore.subscribe((st, prev) => {
+      const o = st.out.phase;
+      if (o !== prev.out.phase) {
+        if (o === 'plotting') request('prankOut');
+        if (busy === 'prankOut') {
+          if (o === 'leaving') depart();
+          if (o === 'returning') comeBack();
+          if (o === 'idle' && prev.out.phase === 'plotting') settle();
+        }
+      }
+      const i = st.inc.phase;
+      if (i !== prev.inc.phase) {
+        // 누가 왔다! — 한가할 땐 깜짝
+        if (i === 'arrive' && !busy && !held && !down) setBubble('…?!');
+        if (i === 'pranked') request('prankFix');
+      }
+    });
+
     // 누르면 띵! 하고 뒤집혀 떨어진다
     knockRef.current = () => {
-      if (down || scene) return;
+      if (down) return;
+      if (busy) {
+        // 하던 일은 계속 — 대신 대답만
+        setBubble(pick(BUSY_TALK));
+        return;
+      }
       down = true;
+      endBroom();
       stopTravel();
       if (timer) clearTimeout(timer);
       cancelAnimation(x);
@@ -625,8 +983,13 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
 
     // ── 잡아서 옮기기 ────────────────────────────────────────────────────────
     grabRef.current = () => {
-      if (down || held || scene) return;
+      if (down || held) return;
+      if (busy) {
+        setBubble(pick(BUSY_TALK));
+        return;
+      }
       held = true;
+      endBroom();
       stopTravel();
       if (timer) clearTimeout(timer);
       cancelAnimation(x);
@@ -682,24 +1045,48 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       y.set(withTiming(g.y, { duration: dur, easing: Easing.out(Easing.back(1.6)) }));
       later(() => {
         pos = { x: tx, y: g.y };
+        if (queue.length) return settle();
         if (dustLevel(target) >= DUSTY) return clean();
         setBubble(pick(DROP_TALK));
         later(() => settle([600, 1400]), 1200);
       }, dur);
     };
 
-    if (useCrossLinkStore.getState().phase === 'summon') summon();
+    // ── 두 번 톡톡 → 장난치러 출발 ───────────────────────────────────────────
+    prankRef.current = () => {
+      if (held) return;
+      const ps = prank();
+      const quiet = !busy && !down;
+      if (ps.out.phase !== 'idle') {
+        if (quiet) setBubble('벌써 가는 중♪');
+        return;
+      }
+      const left = ps.cooldownUntil - Date.now();
+      if (left > 0) {
+        if (quiet) setBubble(`${Math.ceil(left / 1000)}초만 쉬고♪`);
+        return;
+      }
+      // 스토어가 plotting 으로 바뀌면 구독에서 prankOut 을 맡긴다
+      ps.request();
+    };
+
+    if (useCrossLinkStore.getState().phase === 'summon') request('cross');
     else later(next, 2200);
     return () => {
       if (timer) clearTimeout(timer);
+      stopTickers();
+      endBroom();
       unsubCross();
+      unsubPrank();
     };
-  }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve]);
+  }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve, sweeping]);
 
   // 살짝 탭 → 띵!, 끌면 → 잡아서 옮기기
   // eslint-disable-next-line react-hooks/refs
   const [pan] = useState(() => {
     let grabbed = false;
+    let lastTap = 0;
+    let single: ReturnType<typeof setTimeout> | null = null;
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
@@ -715,8 +1102,22 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
         if (grabbed) dragRef.current(g.dx, g.dy, g.vx);
       },
       onPanResponderRelease: () => {
-        if (grabbed) dropRef.current();
-        else knockRef.current();
+        if (grabbed) {
+          dropRef.current();
+        } else if (Date.now() - lastTap < DOUBLE_TAP_MS) {
+          // 두 번 톡톡 → ohs 대시보드로 장난치러
+          if (single) clearTimeout(single);
+          single = null;
+          lastTap = 0;
+          prankRef.current();
+        } else {
+          // 한 번 → 띵! (두 번째 탭을 잠깐 기다린 뒤)
+          lastTap = Date.now();
+          single = setTimeout(() => {
+            single = null;
+            knockRef.current();
+          }, DOUBLE_TAP_MS);
+        }
         grabbed = false;
       },
       onPanResponderTerminate: () => {
@@ -812,17 +1213,6 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
             </Animated.Text>
           )}
 
-          {mode === 'clean' && (
-            <Animated.Text
-              entering={ZoomIn}
-              exiting={FadeOut.duration(150)}
-              style={styles.broom}
-              pointerEvents="none"
-            >
-              🧹
-            </Animated.Text>
-          )}
-
           <View {...pan.panHandlers} hitSlop={12}>
             <Animated.View style={[styles.sprite, floatStyle]} renderToHardwareTextureAndroid>
               <Animated.View style={[StyleSheet.absoluteFill, flipStyle]}>
@@ -837,6 +1227,9 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
               </Animated.View>
             </Animated.View>
           </View>
+
+          {/* 빗자루는 몸 앞에 그려야 가려지지 않는다 */}
+          {mode === 'clean' && <Broom face={face} flow={flow} />}
         </Animated.View>
       )}
     </View>
@@ -912,13 +1305,29 @@ const styles = StyleSheet.create({
     backgroundColor: PALETTE.o,
   },
   tailDing: { backgroundColor: PALETTE.o },
-  broom: {
+  broomBox: {
     position: 'absolute',
-    top: SPRITE_H - 18,
-    right: -16,
-    fontSize: 18,
-    transform: [{ rotate: '-20deg' }],
+    left: 0,
+    top: 0,
+    width: SPRITE_W,
+    height: SPRITE_H,
   },
+  // 솔 끝이 스프라이트 밑단 바로 아래(바닥)에 닿게, 몸 앞쪽에 둔다
+  broomArm: {
+    position: 'absolute',
+    left: SPRITE_W - BROOM_W / 2 + 2,
+    top: SPRITE_H - BROOM_H + 6,
+    width: BROOM_W,
+    height: BROOM_H,
+  },
+  puffs: {
+    position: 'absolute',
+    left: SPRITE_W + BROOM_W / 2,
+    top: SPRITE_H + 2,
+    width: 1,
+    height: 1,
+  },
+  puff: { position: 'absolute', width: 3, height: 3 },
   stars: {
     position: 'absolute',
     bottom: SPRITE_H + 30,

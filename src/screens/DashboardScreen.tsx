@@ -16,6 +16,8 @@ import SectionFx from '@/components/SectionFx';
 import RoamingCritter from '@/components/RoamingCritter';
 import CrossLinkGuest from '@/components/CrossLinkGuest';
 import CrossLinkToast from '@/components/CrossLinkToast';
+import PrankVisitor from '@/components/PrankVisitor';
+import PrankReport from '@/components/PrankReport';
 import { useMediaStore } from '@/store/useMediaStore';
 import { useLinkStore } from '@/store/useLinkStore';
 import MuteToast from '@/components/MuteToast';
@@ -136,6 +138,9 @@ export default function DashboardScreen() {
       <RoamingCritter hidden={expanded} />
       {/* 크로스 매치가 새로 써질 때 ohs 대시보드에서 찾아오는 후드 홀로그램 */}
       <CrossLinkGuest hidden={expanded} />
+      {/* 더블 탭 장난: 상대 펫이 장난치러 건너옴 / 내 펫이 다녀와서 보고 */}
+      <PrankVisitor hidden={expanded} />
+      <PrankReport hidden={expanded} />
       <MuteToast />
       <CrossLinkToast />
     </View>

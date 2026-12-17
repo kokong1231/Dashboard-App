@@ -20,8 +20,8 @@ import { ARRIVE_MS, CrossPhase, Spot, useCrossLinkStore } from '@/store/useCross
 // 후드 그림자 속에서 네온 초록 눈만 빛나고, 아래 투사기에서 옅은 빛이 올라온다.
 
 const P = 3;
-const SPRITE_W = 16 * P;
-const SPRITE_H = 16 * P;
+export const SPRITE_W = 16 * P;
+export const SPRITE_H = 16 * P;
 const SCREEN_W = Dimensions.get('window').width;
 const BEAM_H = 16;
 
@@ -171,7 +171,7 @@ function Packet({ from, to, i }: { from: Spot; to: Spot; i: number }) {
   );
 }
 
-function PacketStream({ from, to }: { from: Spot; to: Spot }) {
+export function PacketStream({ from, to }: { from: Spot; to: Spot }) {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {Array.from({ length: PACKETS }, (_, i) => (
@@ -240,7 +240,15 @@ function LinkLine({ host, guest, who }: { host: Spot; guest: Spot; who: 'host' |
 
 // ── 손님 본체 ────────────────────────────────────────────────────────────────
 
-function Guest({ phase, spot, line }: { phase: CrossPhase; spot: Spot; line: string | null }) {
+export function Guest({
+  phase,
+  spot,
+  line,
+}: {
+  phase: CrossPhase;
+  spot: Spot;
+  line: string | null;
+}) {
   const warp = useSharedValue(1);
   const bob = useSharedValue(0);
   const clk = useSharedValue(0);

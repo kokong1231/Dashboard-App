@@ -332,6 +332,11 @@ function LiveLinkWidget() {
       noPadding
     >
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* 둘의 취향 궁합은 제일 위 */}
+        {insight?.together ? (
+          <Together text={insight.together} stamp={insight.generatedAt} />
+        ) : null}
+
         {insight?.headline ? (
           <Animated.Text
             key={insight.headline}
@@ -365,10 +370,6 @@ function LiveLinkWidget() {
           tick={tick}
           index={1}
         />
-
-        {insight?.together ? (
-          <Together text={insight.together} stamp={insight.generatedAt} />
-        ) : null}
 
         <View style={styles.footer}>
           {analyzing ? (
