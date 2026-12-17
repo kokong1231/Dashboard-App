@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, TextStyle, TouchableOpacity, View } from 'react-native';
 import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import GlowBox from './GlowBox';
@@ -89,6 +89,36 @@ function OnAirStrip() {
   );
 }
 
+// ── Header control ────────────────────────────────────────────────────────────
+
+/**
+ * [아이콘] 형태의 헤더 버튼. ⤢ 같은 기호는 D2Coding 에 없어 대체 폰트로 그려지며
+ * 폭·기준선이 달라지므로, 괄호와 아이콘을 따로 두고 아이콘을 고정 폭 박스 가운데에 놓는다.
+ */
+// 대체 폰트로 그려져 작고 아래로 처지는 기호 — 크기·위치를 보정한다
+const FALLBACK_GLYPHS = new Set(['⤢', '⤡']);
+
+function Ctrl({ icon, tone }: { icon: string; tone?: TextStyle }) {
+  return (
+    <View style={styles.ctrlRow}>
+      <Text style={[styles.ctrl, tone]}>[</Text>
+      <View style={styles.ctrlIconBox}>
+        <Text
+          style={[
+            styles.ctrl,
+            styles.ctrlIcon,
+            FALLBACK_GLYPHS.has(icon) && styles.ctrlIconFix,
+            tone,
+          ]}
+        >
+          {icon}
+        </Text>
+      </View>
+      <Text style={[styles.ctrl, tone]}>]</Text>
+    </View>
+  );
+}
+
 // ── Player ────────────────────────────────────────────────────────────────────
 
 function ServicePlayer({ svc }: { svc: MediaService }) {
@@ -149,7 +179,7 @@ function ServicePlayer({ svc }: { svc: MediaService }) {
   const controls = (
     <View style={styles.controls}>
       <TouchableOpacity disabled={!canGoBack} onPress={() => webRef.current?.goBack()} hitSlop={8}>
-        <Text style={[styles.ctrl, !canGoBack && styles.ctrlDisabled]}>[◀]</Text>
+        <Ctrl icon="◀" tone={canGoBack ? undefined : styles.ctrlDisabled} />
       </TouchableOpacity>
       <TouchableOpacity
         onPress={() => {
@@ -158,19 +188,19 @@ function ServicePlayer({ svc }: { svc: MediaService }) {
         }}
         hitSlop={8}
       >
-        <Text style={styles.ctrl}>[↻]</Text>
+        <Ctrl icon="↻" />
       </TouchableOpacity>
       <TouchableOpacity onPress={toggleMute} hitSlop={8}>
-        <Text style={[styles.ctrl, muted && styles.ctrlWarn]}>{muted ? '[MUTE]' : '[VOL]'}</Text>
+        <Ctrl icon={muted ? 'MUTE' : 'VOL'} tone={muted ? styles.ctrlWarn : undefined} />
       </TouchableOpacity>
       <TouchableOpacity
         onPress={() => (expanded ? setExpanded(false) : setAskFull(true))}
         hitSlop={8}
       >
-        <Text style={[styles.ctrl, expanded && styles.ctrlOn]}>{expanded ? '[⤡]' : '[⤢]'}</Text>
+        <Ctrl icon={expanded ? '⤡' : '⤢'} tone={expanded ? styles.ctrlOn : undefined} />
       </TouchableOpacity>
       <TouchableOpacity onPress={close} hitSlop={8}>
-        <Text style={styles.ctrl}>[▦]</Text>
+        <Ctrl icon="▦" />
       </TouchableOpacity>
     </View>
   );
@@ -314,6 +344,15 @@ const styles = StyleSheet.create({
     color: COLORS.greenDim,
     letterSpacing: 1,
   },
+  ctrlRow: { flexDirection: 'row', alignItems: 'center' },
+  ctrlIconBox: { minWidth: 16, height: 18, alignItems: 'center', justifyContent: 'center' },
+  ctrlIcon: {
+    textAlign: 'center',
+    includeFontPadding: false,
+    textAlignVertical: 'center',
+    letterSpacing: 0,
+  },
+  ctrlIconFix: { fontSize: FONTS.sizes.xs + 4, transform: [{ translateY: -4 }] },
   ctrlOn: { color: COLORS.greenBright },
   ctrlWarn: { color: COLORS.amber },
   ctrlDisabled: { color: COLORS.greenFaint },

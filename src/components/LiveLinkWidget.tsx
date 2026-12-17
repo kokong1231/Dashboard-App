@@ -139,7 +139,11 @@ function PersonCard({ who, isMe, now, log, status, insight, tick, index }: CardP
         <PresenceDot color={meta.color} pulse={status === 'onair'} />
         <Text style={[styles.statusText, { color: meta.color }]}>{meta.label}</Text>
         <View style={{ flex: 1 }} />
-        <Text style={styles.weekTotal}>{`7D ${formatDuration(stats.totalSeconds)}`}</Text>
+        <Text style={styles.weekTotal}>
+          {stats.totalSeconds >= 60
+            ? `최근 7일 동안 ${formatDuration(stats.totalSeconds)} 감상`
+            : '최근 7일 감상 기록 없음'}
+        </Text>
       </View>
 
       {/* 지금 보는/듣는 것 */}
