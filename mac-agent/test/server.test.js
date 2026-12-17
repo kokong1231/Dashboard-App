@@ -245,3 +245,22 @@ test('GET / 은 HTML', async () => {
   assert.equal(r.status, 200);
   assert.match(r.headers['content-type'], /text\/html/);
 });
+
+test('덱에서 설정창 열기: 토큰 필요, Mac 에서 localhost 설정 페이지를 연다', async () => {
+  const opened = [];
+  mac.openUrl = async (u) => { opened.push(u); };
+  assert.equal((await req('POST', '/api/open-settings')).status, 401);
+  const auth = await pair();
+  const r = await req('POST', '/api/open-settings', { headers: auth });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { ok: true });
+  assert.deepEqual(opened, [`http://localhost:${port}/`]);
+});
+
+test('설정창 열기 실패는 ok:false 와 한국어 메시지', async () => {
+  mac.openUrl = async () => { throw new Error('boom'); };
+  const auth = await pair();
+  const r = await req('POST', '/api/open-settings', { headers: auth });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { ok: false, error: '설정창을 열지 못했습니다' });
+});

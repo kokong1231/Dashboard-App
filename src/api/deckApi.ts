@@ -25,6 +25,15 @@ export function createDeckApi(host: string, token?: string) {
       );
       return res.data;
     },
+    /** Mac 에서 에이전트 설정 페이지를 띄운다 */
+    async openSettings(): Promise<{ ok: boolean; error?: string }> {
+      const res = await client.post<{ ok: boolean; error?: string }>(
+        '/api/open-settings',
+        undefined,
+        { timeout: 8000 },
+      );
+      return res.data;
+    },
     iconSource(id: string, version?: string): { uri: string; headers: Record<string, string> } {
       return {
         uri: `http://${host}/api/icons/${encodeURIComponent(id)}.png${

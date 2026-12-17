@@ -137,6 +137,15 @@ export function createServer({ store, pairing, mac, actions, iconDir, port, remo
       const running = cfg.buttons.filter((b) => b.type === 'app' && ids.includes(b.app.bundleId)).map((b) => b.id);
       return send(res, 200, { version: cfg.version, running, accessibility: await accessibility() });
     }
+    // 덱에서 Mac 의 설정 페이지를 바로 띄운다 — 고정된 localhost 주소만 연다 (요청 값은 쓰지 않음)
+    if (p === '/api/open-settings' && method === 'POST') {
+      try {
+        await mac.openUrl(`http://localhost:${server.address()?.port ?? port}/`);
+        return send(res, 200, { ok: true });
+      } catch {
+        return send(res, 200, { ok: false, error: '설정창을 열지 못했습니다' });
+      }
+    }
     let m;
     if ((m = /^\/api\/buttons\/([^/]+)\/run$/.exec(p)) && method === 'POST') return runButton(res, m[1]);
     if ((m = /^\/api\/icons\/([^/]+)\.png$/.exec(p)) && method === 'GET') {

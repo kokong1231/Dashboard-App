@@ -34,6 +34,8 @@ interface DeckState {
   unpair: () => Promise<void>;
   /** 다음 주기를 기다리지 않고 상태를 한 번 바로 확인한다 (RETRY 용) */
   refresh: () => void;
+  /** Mac 에서 에이전트 설정 페이지를 띄운다 */
+  openSettings: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -187,6 +189,19 @@ export const useDeckStore = create<DeckState>((set, get) => {
           .catch(() => {});
       }
       return result;
+    },
+
+    openSettings: async () => {
+      const { host, token } = get();
+      if (!host || !token) return { ok: false, error: MSG_OFFLINE };
+      try {
+        return await createDeckApi(host, token).openSettings();
+      } catch (err) {
+        return {
+          ok: false,
+          error: nextConnOnError(err) === 'unpaired' ? '다시 짝맺음이 필요합니다' : MSG_OFFLINE,
+        };
+      }
     },
 
     refresh: () => {

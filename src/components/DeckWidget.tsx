@@ -150,11 +150,14 @@ export default function DeckWidget() {
   const accessibility = useDeckStore(s => s.accessibility);
   const run = useDeckStore(s => s.run);
   const refresh = useDeckStore(s => s.refresh);
+  const openSettings = useDeckStore(s => s.openSettings);
   const setHost = useDeckStore(s => s.setHost);
   const unpair = useDeckStore(s => s.unpair);
 
   const [flash, setFlash] = useState<Record<string, 'ok' | 'fail'>>({});
   const [error, setError] = useState<string | null>(null);
+  const [settingsFlash, setSettingsFlash] = useState<'ok' | 'fail' | null>(null);
+  const settingsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [menu, setMenu] = useState<'closed' | 'menu' | 'address'>('closed');
   const [addr, setAddr] = useState('');
   const [addrBad, setAddrBad] = useState(false);
@@ -169,8 +172,27 @@ export default function DeckWidget() {
       mounted.current = false;
       Object.values(map).forEach(clearTimeout);
       if (errTimer.current) clearTimeout(errTimer.current);
+      if (settingsTimer.current) clearTimeout(settingsTimer.current);
     };
   }, []);
+
+  const showError = useCallback((msg: string) => {
+    setError(msg);
+    if (errTimer.current) clearTimeout(errTimer.current);
+    errTimer.current = setTimeout(() => setError(null), ERROR_MS);
+  }, []);
+
+  const onOpenSettings = useCallback(async () => {
+    const res = await openSettings();
+    if (!mounted.current) return;
+    setSettingsFlash(res.ok ? 'ok' : 'fail');
+    if (settingsTimer.current) clearTimeout(settingsTimer.current);
+    settingsTimer.current = setTimeout(
+      () => setSettingsFlash(null),
+      res.ok ? OK_FLASH_MS : ERROR_MS,
+    );
+    if (!res.ok) showError(`설정창: ${res.error ?? '열지 못했습니다'}`);
+  }, [openSettings, showError]);
 
   const onPress = useCallback(
     async (b: DeckButton) => {
@@ -187,13 +209,9 @@ export default function DeckWidget() {
           }),
         res.ok ? OK_FLASH_MS : ERROR_MS,
       );
-      if (!res.ok) {
-        setError(`${b.label}: ${res.error ?? '실행하지 못했습니다'}`);
-        if (errTimer.current) clearTimeout(errTimer.current);
-        errTimer.current = setTimeout(() => setError(null), ERROR_MS);
-      }
+      if (!res.ok) showError(`${b.label}: ${res.error ?? '실행하지 못했습니다'}`);
     },
-    [run],
+    [run, showError],
   );
 
   const unpaired = conn === 'unpaired';
@@ -203,16 +221,33 @@ export default function DeckWidget() {
   const titleRight = unpaired ? (
     <Text style={styles.host}>NOT PAIRED</Text>
   ) : (
-    <Pressable
-      style={styles.status}
-      onLongPress={() => setMenu(m => (m === 'closed' ? 'menu' : 'closed'))}
-      delayLongPress={500}
-    >
-      <Text style={styles.host} numberOfLines={1}>
-        {host}
-      </Text>
-      <View style={[styles.dot, { backgroundColor: dotColor }]} />
-    </Pressable>
+    <View style={styles.status}>
+      <Pressable
+        style={styles.status}
+        onLongPress={() => setMenu(m => (m === 'closed' ? 'menu' : 'closed'))}
+        delayLongPress={500}
+        hitSlop={8}
+      >
+        <Text style={styles.host} numberOfLines={1}>
+          {host}
+        </Text>
+        <View style={[styles.dot, { backgroundColor: dotColor }]} />
+      </Pressable>
+      <Pressable
+        onPress={onOpenSettings}
+        disabled={conn !== 'online'}
+        hitSlop={8}
+        style={({ pressed }) => [
+          styles.setBtn,
+          pressed && styles.cellPressed,
+          settingsFlash === 'ok' && styles.setBtnOk,
+          settingsFlash === 'fail' && styles.setBtnFail,
+          conn !== 'online' && styles.dim,
+        ]}
+      >
+        <Text style={styles.setBtnText}>⚙ SET</Text>
+      </Pressable>
+    </View>
   );
 
   const bySlot = new Map<number, DeckButton>();
@@ -314,6 +349,15 @@ const styles = StyleSheet.create({
   status: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
   host: { color: COLORS.greenDim, fontFamily: FONTS.mono, fontSize: FONTS.sizes.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },
+  setBtn: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  setBtnOk: { borderColor: COLORS.greenBright },
+  setBtnFail: { borderColor: COLORS.red },
+  setBtnText: { color: COLORS.green, fontFamily: FONTS.mono, fontSize: FONTS.sizes.xs },
   grid: { flex: 1, gap: SPACING.xs },
   row: { flex: 1, flexDirection: 'row', gap: SPACING.xs },
   cell: {
