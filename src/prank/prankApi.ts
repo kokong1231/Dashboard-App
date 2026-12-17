@@ -5,7 +5,9 @@ import {
   DASH_SECTIONS,
   IDENTITY_TRANSFORM,
   NAMES,
+  FIX_STYLE,
   PETS,
+  PRANK_STYLE,
   PrankPlan,
   SCENE_ENTERS,
   SCENE_KINDS,
@@ -98,6 +100,10 @@ const SYSTEM_PROMPT = `너는 두 사람(ohs, jin)이 각자 태블릿에 띄워
 한 펫이 상대 대시보드의 한 섹션으로 몰래 건너가 장난을 치고 돌아온다. 이번 장난 한 편의 대사와 화면 장면을 한국어로 짓는다.
 매번 처음 보는 장난이어야 한다 — brief 의 muse(이번 연출 주제)를 반드시 장면의 중심 아이디어로 삼고, recentPranks 와 겹치는 소재·구도·움직임은 피한다.
 
+펫의 개성이 가장 중요하다.
+- 장난은 반드시 prankster.prankStyle 안에서 나온다. 해커 펫이 꽃을 심거나, 몽글이가 코드를 짜는 장난은 쓰지 않는다. 제목·장면의 소재·글자·색감·도트 그림이 모두 그 성향을 드러내야 한다.
+- 당한 펫의 victimLines·fixAction 은 victim.fixStyle 대로 그 펫다운 수습이어야 한다 (해커는 개발자식 복구, 몽글이는 자연의 힘으로 정리).
+
 화면(scene) — 섹션 하나가 캔버스다. 정해진 효과를 고르는 게 아니라 네가 직접 그림을 조합한다.
 - transform: 섹션 내용물 자체를 비튼다. rotate(-180~180°), rotateX/rotateY(-60~60°, 3D 로 젖히거나 돌리기), scaleX/scaleY(-1.4~1.4, 음수 = 반전, 1 = 원래), skewX(-35~35°), skewY(-25~25°), shiftX/shiftY(-0.3~0.3 밀기), shake(덜덜), wobble(흐느적), breathe(숨쉬듯 커졌다 작아짐), flicker(고장 난 화면처럼 깜빡) 는 0~1, dim(0~0.85 원래 내용 흐리게). 안 쓰면 회전·기울기·밀기 0, scale 1, 나머지 0.
 - backdrop: 섹션 위에 까는 셀로판. color·opacity(0~0.75)·pattern(none·stripes·dots·grid·checker·scanlines·rays·confetti)·color2(무늬 색). 안 쓰면 opacity 0.
@@ -149,32 +155,53 @@ const MUSE_STYLES = [
   '정글 탐험',
   '피크닉',
 ];
-const MUSE_MOTIFS = [
-  '고양이 발자국',
-  '떡볶이',
-  '외계인',
-  '눈사람',
-  '선인장',
-  '풍선',
-  '유령',
-  '공룡',
-  '양말',
-  '팝콘',
-  '오리',
-  '버섯',
-  '종이비행기',
-  '달팽이',
-  '붕어빵',
-  '우주선',
-  '화분',
-  '거품',
-  '케이크',
-  '번개',
-  '무지개',
-  '해바라기',
-  '젤리곰',
-  '안경',
-];
+/** 소재는 장난치는 펫의 성향에서 — ohs 해커는 IT, jin 몽글이는 자연 */
+const MUSE_MOTIFS: Record<Who, string[]> = {
+  ohs: [
+    '블루스크린',
+    '버그 떼',
+    '404 에러',
+    '깃 머지 충돌',
+    '무한 로딩바',
+    '가짜 바이러스 팝업',
+    '매트릭스 코드비',
+    '터미널 명령어',
+    '방화벽',
+    '도트 인베이더',
+    '강제 업데이트',
+    '쿠키 동의 창',
+    '캡차 인증',
+    '고양이가 밟은 키보드',
+    '서버 과열',
+    '플로피 디스크',
+    '세미콜론 실종',
+    '무한 루프',
+    '다크 모드 강제',
+    '로봇 청소기 AI',
+  ],
+  kj: [
+    '덩굴',
+    '꽃밭',
+    '민들레 홀씨',
+    '버섯',
+    '이끼',
+    '나비',
+    '꿀벌',
+    '낙엽비',
+    '소나기와 무지개',
+    '벚꽃 폭풍',
+    '반딧불',
+    '새싹 화분',
+    '해바라기',
+    '선인장',
+    '연꽃 연못',
+    '도토리와 다람쥐',
+    '네잎클로버',
+    '튤립',
+    '솔방울',
+    '이슬방울',
+  ],
+};
 const MUSE_TWISTS = [
   '섹션이 다른 세상으로 변신',
   '섹션 데이터가 엉뚱한 말을 함',
@@ -314,12 +341,12 @@ export async function generatePrank(
   if (!budget.ok) return null;
 
   const brief = {
-    prankster: { name: NAMES[from], pet: PETS[from] },
-    victim: { name: NAMES[to], pet: PETS[to] },
+    prankster: { name: NAMES[from], pet: PETS[from], prankStyle: PRANK_STYLE[from] },
+    victim: { name: NAMES[to], pet: PETS[to], fixStyle: FIX_STYLE[to] },
     victimSections: DASH_SECTIONS[to].map(s => ({ id: s.id, name: s.name, desc: s.desc })),
     recentPranks: recent.slice(0, 8),
-    // 이번 연출 주제 — 호출마다 무작위 (24×24×12 가지)
-    muse: { style: pick(MUSE_STYLES), motif: pick(MUSE_MOTIFS), twist: pick(MUSE_TWISTS) },
+    // 이번 연출 주제 — 호출마다 무작위 (화풍 24 × 펫 소재 20 × 비틀기 12)
+    muse: { style: pick(MUSE_STYLES), motif: pick(MUSE_MOTIFS[from]), twist: pick(MUSE_TWISTS) },
     // 섹션도 무작위로 권해 같은 곳만 당하지 않게
     suggestedSection: pick(DASH_SECTIONS[to]).id,
     hour: new Date().getHours(),

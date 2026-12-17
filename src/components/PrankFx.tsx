@@ -13,6 +13,7 @@ import Animated, {
 import { FONTS } from '@/theme';
 import { PrankEffect, PrankPlan, TRANSFORM_KINDS } from '@/prank/prankTypes';
 import { SceneOverlay, useSceneTransform } from './PrankScene';
+import FixFx from './PrankFixFx';
 import { usePrankStore } from '@/store/usePrankStore';
 
 // ── 장난 효과 ────────────────────────────────────────────────────────────────
@@ -426,6 +427,8 @@ function PrankSection({ seed, children }: { seed: number; children: React.ReactN
           <PlanOverlay plan={plan} amt={amt} w={size.w} h={size.h} seed={seed} />
         </View>
       )}
+      {/* 내 펫이 수습하는 동안 — 각자의 방식(해커: 코드 복구 / 몽글이: 꽃바람·새싹) */}
+      {plan && phase === 'fixing' && size.w > 0 && <FixFx w={size.w} h={size.h} ms={fixMs} />}
     </View>
   );
 }

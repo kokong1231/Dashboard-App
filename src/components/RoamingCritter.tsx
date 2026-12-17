@@ -400,6 +400,25 @@ const PRIO: Record<TaskKind, number> = { prankOut: 0, prankFix: 1, cross: 2, cle
 const DOUBLE_TAP_MS = 280;
 const PLOT_TALK = ['히히…', '음흉♪', '뭐 하지~', '@#~♪', '몰래몰래'];
 const BUSY_TALK = ['잠깐만~!', '바빠♪', '이거 먼저!'];
+/** 장난을 다 수습했을 때 — 무작위 */
+const DONE_TALK = [
+  '휴~ 다 고쳤다 ✧',
+  '말끔해졌다♪',
+  '새싹처럼 반짝✿',
+  '꽃잎 정리 끝~',
+  '다음엔 안 속아!',
+  '흥, 별거 아니네♪',
+  '물 주고 끝~🌱',
+  '꽃바람 최고♪',
+  '반짝반짝 원상복구~',
+  '내 섹션은 내가 지킨다!',
+  '하나도 안 놀랐거든?!',
+  '숲속처럼 상쾌해~🍃',
+  '꽃향기 남겨 뒀어♪',
+  '두고 봐 ohs…!',
+];
+const LEAVE_TALK = ['다녀올게~♪', '쉿, 몰래♪', '금방 와~', '총총총♪', '빠잉~'];
+const BACK_TALK = ['다녀왔지롱♪', '총총총~', '나 왔어~'];
 
 /** 말풍선 등장 — 88% 크기에서 살짝만 통통 (예전 ZoomIn 스프링은 너무 출렁였다) */
 const bubbleIn = () => {
@@ -820,29 +839,70 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       plotTicker = null;
       fixTicker = null;
     };
-    const offscreen = () => ({ x: SCREEN_W - (originRef.current?.x ?? 0) + 60, y: pos.y - 60 });
+    // 화면 오른쪽 끝 너머 (스프라이트가 완전히 사라지는 곳) / 끝에 반쯤 걸친 곳
+    const offX = () => SCREEN_W - (originRef.current?.x ?? 0) + 24;
+    const peekX = () => SCREEN_W - (originRef.current?.x ?? 0) - SPRITE_W * 0.55;
+    const RUN_PX_S = 420;
+    /** 총총 뛰는 느낌 — 이동하는 동안 작게 통통 */
+    const hopFor = (ms: number) => {
+      const n = Math.max(1, Math.round(ms / 260));
+      rot.set(
+        withRepeat(
+          withSequence(withTiming(-6, { duration: 130 }), withTiming(6, { duration: 130 })),
+          n,
+          true,
+        ),
+      );
+    };
 
+    /** 오른쪽 화면 밖으로 총총 나간다 — 끝에서 한 번 돌아보며 손 흔들고 쏙 */
     const depart = () => {
       const plan = prank().out.plan;
       stopTickers();
       cancelAnimation(rot);
       rot.set(withSpring(0, { damping: 10 }));
-      setMode('move');
+      setMode('talk');
       setBubble(plan?.prankLines[0] ?? '히히♪');
       home = { ...pos };
       later(() => {
-        const o = offscreen();
-        travelTo(o.x, o.y, 1600, () => {
-          setBubble(null);
-          prank().departed();
+        setBubble(null);
+        setMode('move');
+        const px = Math.max(pos.x, peekX());
+        const ms = Math.max(400, ((px - pos.x) / RUN_PX_S) * 1000);
+        hopFor(ms);
+        moveTo(px, pos.y, ms, () => {
+          cancelAnimation(rot);
+          rot.set(withSpring(0, { damping: 10 }));
+          face.set(-1);
+          setMode('talk');
+          setBubble(pick(LEAVE_TALK));
+          later(() => {
+            setBubble(null);
+            face.set(1);
+            setMode('move');
+            hopFor(420);
+            moveTo(offX(), pos.y, 420, () => {
+              cancelAnimation(rot);
+              rot.set(0);
+              prank().departed();
+            });
+          }, 900);
         });
       }, 900);
     };
 
+    /** 오른쪽 화면 밖에서 총총 들어와 제자리로 */
     const comeBack = () => {
       const plan = prank().out.plan;
+      pos = { x: offX(), y: home.y };
+      x.set(pos.x);
+      y.set(pos.y);
       setMode('move');
-      travelTo(home.x, home.y, 1700, () => {
+      setBubble(pick(BACK_TALK));
+      const ms = Math.max(700, ((pos.x - home.x) / RUN_PX_S) * 1000);
+      hopFor(ms);
+      moveTo(home.x, home.y, ms, () => {
+        face.set(1);
         setMode('talk');
         prank().returned();
         // 깔깔대며 자랑
@@ -914,8 +974,8 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
           rot.set(withSpring(0, { damping: 10 }));
           if (g) y.set(withSpring(g.y, { damping: 12 }));
           if (g) pos = { x: pos.x, y: g.y };
-          setBubble('휴~ 다 고쳤다 ✧');
-          later(() => settle([800, 1600]), 1400);
+          setBubble(pick(DONE_TALK));
+          later(() => settle([800, 1600]), 1800);
         };
         if (!g) return later(finish, ms);
         const passes = Math.max(2, Math.round(ms / sweepPass(g)));
