@@ -39,6 +39,12 @@ const THEME = {
   pet: '#C9A7FF',
 };
 
+const SOURCE_LABEL: Record<PrankPlan['source'], string> = {
+  claude: 'Claude 가 새로 지음',
+  library: '보관함에서 꺼냄',
+  local: '오프라인 장난',
+};
+
 /** 데모 한 바퀴: 펫 도착 → 장난(0→1) → 잠깐 감상 → 수습(1→0) → 쉼 */
 const LOOP = { arrive: 700, prank: 1300, hold: 1600, fix: 1200, rest: 700 };
 
@@ -217,9 +223,7 @@ function PrankReport({ hidden = false }: { hidden?: boolean }) {
         <View style={styles.head}>
           <Text style={styles.tag}>{'♡ 장난 보고서'}</Text>
           <View style={{ flex: 1 }} />
-          <Text style={styles.src}>
-            {plan.source === 'claude' ? 'Claude 가 지음' : '오프라인 장난'}
-          </Text>
+          <Text style={styles.src}>{SOURCE_LABEL[plan.source]}</Text>
           <Text style={styles.x}>{'  ✕'}</Text>
         </View>
         <Text numberOfLines={1} style={styles.title}>{`『${plan.title}』`}</Text>

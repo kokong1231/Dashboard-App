@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { MY_WHO, PARTNER_WHO, emitLink, onLinkEvent, useLinkStore } from './useLinkStore';
 import { generatePrank, hasPrankKey } from '@/prank/prankApi';
-import { localPrank } from '@/prank/localPranks';
+import { fallbackPrank, savePrank } from '@/prank/prankLibrary';
 import { onPrankUsage } from '@/prank/prankUsage';
 import { PrankPlan, Who, sanitizePlan } from '@/prank/prankTypes';
 
@@ -11,7 +11,7 @@ import { PrankPlan, Who, sanitizePlan } from '@/prank/prankTypes';
 // 펫·방문자·섹션 효과·보고 카드가 모두 이 스토어를 보고 움직인다.
 //
 // 장난 내용은 Claude 키가 있는 쪽(ohs)이 짓는다. 키가 없는 쪽(jin)은 상대에게 부탁하고,
-// 상대가 오프라인이거나 예산을 다 썼으면 예비 장난을 쓴다.
+// 상대가 오프라인이거나 예산을 다 썼으면 보관함(지금까지 Claude 가 지은 장난) + 기본 예비 장난을 쓴다.
 
 export type OutPhase = 'idle' | 'plotting' | 'leaving' | 'away' | 'returning' | 'report';
 export type IncPhase = 'idle' | 'arrive' | 'pranking' | 'leave' | 'pranked' | 'fixing';
@@ -107,34 +107,38 @@ export const usePrankStore = create<PrankState>((set, get) => {
   // ── 장난 내용 받기 ──────────────────────────────────────────────────────────
   const waiting = new Map<string, (p: PrankPlan | null) => void>();
 
-  /** Claude 로 장난 짓기 — 실패·예산 초과면 예비 장난 */
+  /** Claude 를 못 쓸 때 — 보관함의 장난과 기본 예비 장난을 섞어서 */
+  const spare = (from: Who, to: Who, id: string) => fallbackPrank(from, to, id, get().recent);
+
+  /** Claude 로 장난 짓기 — 새 장난은 보관함에 쌓고, 실패·예산 초과면 예비 장난 */
   const compose = async (from: Who, to: Who, id: string): Promise<PrankPlan> => {
     if (hasPrankKey) {
       try {
         const r = await generatePrank(from, to, id, get().recent);
         if (r) {
           onPrankUsage(r.usage);
+          savePrank(r.plan);
           return r.plan;
         }
       } catch {
         // 네트워크·API 오류 → 예비 장난
       }
     }
-    return localPrank(from, to, id);
+    return spare(from, to, id);
   };
 
   const planFor = async (id: string): Promise<PrankPlan> => {
     if (hasPrankKey) return compose(ME, PARTNER, id);
     // 키가 없으면 상대(키 보유)에게 부탁
     const online = useLinkStore.getState().connected && emitLink('prankRequest', { id });
-    if (!online) return localPrank(ME, PARTNER, id);
+    if (!online) return spare(ME, PARTNER, id);
     const got = await new Promise<PrankPlan | null>(resolve => {
       waiting.set(id, resolve);
       setTimeout(() => {
         if (waiting.delete(id)) resolve(null);
       }, PLAN_WAIT_MS);
     });
-    return got ?? localPrank(ME, PARTNER, id);
+    return got ?? spare(ME, PARTNER, id);
   };
 
   // ── 당하는 쪽 ───────────────────────────────────────────────────────────────
@@ -186,30 +190,33 @@ export const usePrankStore = create<PrankState>((set, get) => {
       }
       case 'prankPlan': {
         const id = String(d.id ?? '');
+        if (!id || !d.plan) return;
+        const plan = sanitizePlan(d.plan as Partial<PrankPlan>, {
+          id,
+          from: ME,
+          to: PARTNER,
+          source: (d.plan as PrankPlan).source ?? 'claude',
+        });
+        // 늦게 도착해 이번엔 못 쓰더라도 보관함엔 쌓는다
+        savePrank(plan);
         const resolve = waiting.get(id);
         if (!resolve) return;
         waiting.delete(id);
-        resolve(
-          sanitizePlan(d.plan as Partial<PrankPlan>, {
-            id,
-            from: ME,
-            to: PARTNER,
-            source: (d.plan as PrankPlan | undefined)?.source ?? 'claude',
-          }),
-        );
+        resolve(plan);
         break;
       }
       case 'prank': {
         const raw = d.plan as Partial<PrankPlan> | undefined;
         if (!raw?.id) return;
-        receive(
-          sanitizePlan(raw, {
-            id: String(raw.id),
-            from: PARTNER,
-            to: ME,
-            source: raw.source ?? 'claude',
-          }),
-        );
+        const plan = sanitizePlan(raw, {
+          id: String(raw.id),
+          from: PARTNER,
+          to: ME,
+          source: raw.source ?? 'claude',
+        });
+        // 상대가 친 새 장난도 내 보관함에 쌓인다
+        savePrank(plan);
+        receive(plan);
         break;
       }
       case 'prankFixed': {

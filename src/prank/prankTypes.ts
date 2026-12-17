@@ -80,7 +80,8 @@ export interface PrankPlan {
   victimLines: string[];
   /** 수습 동작 이름 (예: '다시 뒤집는 중') */
   fixAction: string;
-  source: 'claude' | 'local';
+  /** claude = 새로 지음, library = 보관함에서 다시 씀, local = 기본 예비 장난 */
+  source: 'claude' | 'library' | 'local';
   createdAt: string;
 }
 
