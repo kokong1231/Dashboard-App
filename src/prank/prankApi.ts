@@ -18,7 +18,7 @@ import {
 
 // ── Claude 가 짓는 장난 ──────────────────────────────────────────────────────
 // 실측(2026-12-17, 장면까지 직접 그리는 버전): 한 번 호출 ≈ 입력 3.4K + 출력 1.1~1.7K 토큰
-// → 약 $0.035~0.052, 11~17초. 월 예산 $2 → 한 달 약 40번, 하루 최대 20번.
+// → 약 $0.035~0.052, 11~17초. 월 예산 $4 → 한 달 약 80번, 하루 최대 20번.
 // 넘으면 보관함(지금까지 지은 장면) + 무작위로 조립하는 예비 장면으로 이어 간다.
 // 아래 예산을 넘으면 Claude 를 부르지 않고 예비 장난(localPranks)으로 대신한다.
 
@@ -28,7 +28,7 @@ export const hasPrankKey = !!CLAUDE_API_KEY;
 /** 하루 최대 Claude 호출 수 (둘이 친 장난 합계) */
 export const PRANK_DAILY_CALLS = 20;
 /** 한 달 장난용 Claude 예산 (USD) — 다른 기능(브리프·라이브 링크)과 별개로 장난만의 상한 */
-export const PRANK_MONTHLY_USD = 2;
+export const PRANK_MONTHLY_USD = 4;
 /** 한 번 호출의 최악 비용 (max_tokens 를 다 쓴 경우) — 예산 확인에 쓴다 */
 const MAX_TOKENS = 4000;
 const WORST_CALL_USD = (4200 * 4 + MAX_TOKENS * 20) / 1e6;
