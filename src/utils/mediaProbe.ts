@@ -19,14 +19,16 @@ export interface ProbeMessage {
 export const MEDIA_PROBE_JS = `(function(){
   if (window.__mediaProbe) return; window.__mediaProbe = 1;
   var last = '';
-  // 쿠팡플레이: 문서 제목이 늘 '쿠팡플레이'라 플레이어 좌상단 뒤로가기 옆 글자에서 제목을 읽는다.
+  // 문서 제목·Media Session 으로 제목을 알 수 없는 서비스는 플레이어 화면의 제목 글자를 읽는다.
+  //  - 쿠팡플레이: 문서 제목이 늘 '쿠팡플레이' → 좌상단 뒤로가기 옆 제목·회차
+  //  - wavve: 실시간은 문서 제목이 늘 'Wavve(웨이브)' → 상단 제목 영역 (VOD 는 회차까지 나온다)
   // 컨트롤이 숨으면 요소가 사라질 수 있어 같은 주소에선 마지막 값을 유지한다.
   var domKey = '', domLast = '';
   function domTitle(){
     var t = document.querySelector('.back-button .title');
     var sub = document.querySelector('.back-button .subtitle');
-    var vjs = document.querySelector('.vjs-title-bar-title');
-    var v = t ? (t.textContent || '') + (sub ? (sub.textContent || '') : '') : (vjs ? vjs.textContent || '' : '');
+    var other = document.querySelector('.top-area-hd .text-info') || document.querySelector('.vjs-title-bar-title');
+    var v = t ? (t.textContent || '') + (sub ? (sub.textContent || '') : '') : (other ? other.textContent || '' : '');
     v = v.replace(/\\s+/g, ' ').trim();
     if (domKey !== location.pathname) { domKey = location.pathname; domLast = ''; }
     if (v) domLast = v;
@@ -71,16 +73,17 @@ export function parseProbeMessage(raw: string): ProbeMessage | null {
 const TITLE_SUFFIX =
   /\s*[-|–·:]\s*(YouTube Music|YouTube|Netflix|넷플릭스|wavve|웨이브|TVING|티빙|Disney\+|디즈니\+|Coupang Play|쿠팡플레이)\s*$/i;
 const GENERIC_TITLES =
-  /^(YouTube|YouTube Music|Netflix|넷플릭스|wavve|TVING|Disney\+|Coupang Play|쿠팡플레이|Home|홈)$/i;
+  /^(YouTube|YouTube Music|Netflix|넷플릭스|wavve|wavve\s*\(웨이브\)|웨이브|TVING|Disney\+|Coupang Play|쿠팡플레이|Home|홈)$/i;
 
-/** 재생 중인 콘텐츠 제목 — Media Session 우선, 없으면 문서 제목 정리본 */
+/** 재생 중인 콘텐츠 제목 — Media Session → 플레이어 화면 제목 → 문서 제목 정리본 */
 export function resolveTitle(m: ProbeMessage): string {
   const fromSession = m.title.trim();
   if (fromSession) return fromSession;
+  const fromPlayer = (m.domTitle ?? '').trim();
+  if (fromPlayer) return fromPlayer;
   const doc = m.docTitle
     .replace(/^\(\d+\)\s*/, '')
     .replace(TITLE_SUFFIX, '')
     .trim();
-  if (doc && !GENERIC_TITLES.test(doc)) return doc;
-  return (m.domTitle ?? '').trim();
+  return GENERIC_TITLES.test(doc) ? '' : doc;
 }
