@@ -1,13 +1,7 @@
 // 미디어 덱에서 바로 열 수 있는 스트리밍 서비스 목록
 
-export type MediaServiceId =
-  | 'netflix'
-  | 'youtube'
-  | 'ytmusic'
-  | 'wavve'
-  | 'tving'
-  | 'disney'
-  | 'coupangplay';
+// 넷플릭스는 앱 WebView 재생을 거부(오류 1044)해서 목록에서 뺐다
+export type MediaServiceId = 'youtube' | 'ytmusic' | 'wavve' | 'tving' | 'disney' | 'coupangplay';
 
 export interface MediaService {
   id: MediaServiceId;
@@ -23,19 +17,11 @@ export interface MediaService {
   kind: 'video' | 'music';
   /** 모바일 웹이 앱 설치 화면으로 막는 서비스는 데스크톱 UA로 연다 */
   desktop?: boolean;
+  /** 로그인 전에만 뜨는 홍보 페이지 → 로그인 화면으로 바로 보낸다 */
+  promoRedirect?: { match: RegExp; to: string };
 }
 
 export const MEDIA_SERVICES: MediaService[] = [
-  {
-    id: 'netflix',
-    name: 'Netflix',
-    code: 'NFLX',
-    glyph: 'N',
-    color: '#E50914',
-    url: 'https://www.netflix.com/browse',
-    kind: 'video',
-    desktop: true,
-  },
   {
     id: 'youtube',
     name: 'YouTube',
@@ -71,6 +57,9 @@ export const MEDIA_SERVICES: MediaService[] = [
     color: '#FF153C',
     url: 'https://www.tving.com/',
     kind: 'video',
+    desktop: true,
+    // 비로그인 상태면 / → /onboarding(가입 홍보)로 넘어간다. 로그인 후엔 콘텐츠 홈이 뜬다.
+    promoRedirect: { match: /tving\.com\/onboarding/, to: 'https://www.tving.com/account/login' },
   },
   {
     id: 'disney',

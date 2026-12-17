@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { WebView, WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
@@ -71,6 +71,7 @@ function Elapsed({ since }: { since: string }) {
 
 function OnAirStrip() {
   const now = useMediaStore(s => s.now);
+  const muted = useMediaStore(s => s.muted);
   if (!now || (!now.playing && !now.title)) return null;
   const label = [now.title || '(UNTITLED)', now.artist].filter(Boolean).join(' — ');
   return (
@@ -82,6 +83,7 @@ function OnAirStrip() {
       <DecodeText style={styles.airTitle} numberOfLines={1}>
         {label}
       </DecodeText>
+      {muted && <Text style={styles.airMuted}>MUTED</Text>}
       {now.playing && <Elapsed since={now.since} />}
     </Animated.View>
   );
@@ -97,6 +99,21 @@ function ServicePlayer({ svc }: { svc: MediaService }) {
   const expanded = useMediaStore(s => s.expanded);
   const setExpanded = useMediaStore(s => s.setExpanded);
   const close = useMediaStore(s => s.close);
+  const muted = useMediaStore(s => s.muted);
+  const toggleMute = useMediaStore(s => s.toggleMute);
+  const [askFull, setAskFull] = useState(false);
+
+  // 음소거 상태를 페이지 안 모든 video/audio 에 반영 (프로브가 새 요소에도 계속 적용)
+  const applyMute = useCallback(
+    (m: boolean) =>
+      webRef.current?.injectJavaScript(
+        `window.__forceMute=${m};document.querySelectorAll('video,audio').forEach(function(e){e.muted=${m};});true;`,
+      ),
+    [],
+  );
+  useEffect(() => {
+    applyMute(muted);
+  }, [muted, applyMute]);
 
   useEffect(() => {
     if (!isLoading) return;
@@ -143,7 +160,13 @@ function ServicePlayer({ svc }: { svc: MediaService }) {
       >
         <Text style={styles.ctrl}>[↻]</Text>
       </TouchableOpacity>
-      <TouchableOpacity onPress={() => setExpanded(!expanded)} hitSlop={8}>
+      <TouchableOpacity onPress={toggleMute} hitSlop={8}>
+        <Text style={[styles.ctrl, muted && styles.ctrlWarn]}>{muted ? '[MUTE]' : '[VOL]'}</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        onPress={() => (expanded ? setExpanded(false) : setAskFull(true))}
+        hitSlop={8}
+      >
         <Text style={[styles.ctrl, expanded && styles.ctrlOn]}>{expanded ? '[⤡]' : '[⤢]'}</Text>
       </TouchableOpacity>
       <TouchableOpacity onPress={close} hitSlop={8}>
@@ -176,10 +199,45 @@ function ServicePlayer({ svc }: { svc: MediaService }) {
         onLoadProgress={e => {
           if (e.nativeEvent.progress >= READY_PROGRESS) setIsLoading(false);
         }}
-        onLoadEnd={() => setIsLoading(false)}
-        onNavigationStateChange={(nav: WebViewNavigation) => setCanGoBack(nav.canGoBack)}
+        onLoadEnd={() => {
+          setIsLoading(false);
+          applyMute(useMediaStore.getState().muted);
+        }}
+        onNavigationStateChange={(nav: WebViewNavigation) => {
+          setCanGoBack(nav.canGoBack);
+          const r = svc.promoRedirect;
+          if (r && r.match.test(nav.url)) {
+            webRef.current?.injectJavaScript(`location.replace(${JSON.stringify(r.to)}); true;`);
+          }
+        }}
       />
       <OnAirStrip />
+      {askFull && (
+        <Animated.View entering={FadeIn.duration(150)} style={styles.modalBackdrop}>
+          <View style={styles.modal}>
+            <DecodeText style={styles.modalTitle} duration={450}>
+              {'> FULLSCREEN::REQUEST'}
+            </DecodeText>
+            <Text style={styles.modalBody}>
+              {`${svc.code} 채널을 대시보드 전체로 확장합니다.\n뒤로가기 또는 [⤡] 로 복귀.`}
+            </Text>
+            <View style={styles.modalBtns}>
+              <TouchableOpacity onPress={() => setAskFull(false)} hitSlop={8}>
+                <Text style={styles.modalNo}>[ N ] 취소</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setAskFull(false);
+                  setExpanded(true);
+                }}
+                hitSlop={8}
+              >
+                <Text style={styles.modalYes}>[ Y ] 전환</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Animated.View>
+      )}
       {isLoading && (
         <View style={styles.loadingOverlay} pointerEvents="none">
           <PulseText style={styles.loading} duration={600}>
@@ -200,7 +258,7 @@ function MediaDeckWidget() {
   if (svc) return <ServicePlayer key={svc.id} svc={svc} />;
 
   return (
-    <GlowBox title="▶ MEDIA_DECK" titleRight="7 CH" style={styles.box}>
+    <GlowBox title="▶ MEDIA_DECK" titleRight={`${MEDIA_SERVICES.length} CH`} style={styles.box}>
       <ServiceGrid />
     </GlowBox>
   );
@@ -257,6 +315,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   ctrlOn: { color: COLORS.greenBright },
+  ctrlWarn: { color: COLORS.amber },
   ctrlDisabled: { color: COLORS.greenFaint },
 
   // on air
@@ -281,8 +340,54 @@ const styles = StyleSheet.create({
   },
   airTagIdle: { backgroundColor: COLORS.amber },
   airTitle: { flex: 1, fontFamily: FONTS.mono, fontSize: FONTS.sizes.xs, color: COLORS.white },
+  airMuted: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.xs - 2,
+    color: COLORS.amber,
+    letterSpacing: 1,
+  },
   airTime: { fontFamily: FONTS.mono, fontSize: FONTS.sizes.xs, color: COLORS.greenDim },
 
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.78)',
+  },
+  modal: {
+    width: '82%',
+    maxWidth: 360,
+    borderWidth: 1,
+    borderColor: COLORS.borderBright,
+    backgroundColor: COLORS.panel,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  modalTitle: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.sm,
+    color: COLORS.greenBright,
+    letterSpacing: 1,
+  },
+  modalBody: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.xs,
+    color: COLORS.white,
+    lineHeight: 19,
+  },
+  modalBtns: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: SPACING.lg,
+    marginTop: SPACING.xs,
+  },
+  modalNo: { fontFamily: FONTS.mono, fontSize: FONTS.sizes.sm, color: COLORS.greenDim },
+  modalYes: {
+    fontFamily: FONTS.mono,
+    fontSize: FONTS.sizes.sm,
+    color: COLORS.greenBright,
+    fontWeight: '700',
+  },
   loadingOverlay: {
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',

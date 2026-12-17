@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { StatusBar, StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { GestureResponderEvent, StatusBar, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInUp, SlideInLeft, SlideInRight } from 'react-native-reanimated';
 import { useWeatherStore } from '@/store/useWeatherStore';
 import { useNewsStore } from '@/store/useNewsStore';
@@ -9,6 +9,7 @@ import { useClaudeStore } from '@/store/useClaudeStore';
 import { useTechBriefStore } from '@/store/useTechBriefStore';
 import { useMediaStore } from '@/store/useMediaStore';
 import { useLinkStore } from '@/store/useLinkStore';
+import MuteToast from '@/components/MuteToast';
 import MatrixBackground from '@/components/MatrixBackground';
 import HeaderBar from '@/components/HeaderBar';
 import ScanBeam from '@/components/ScanBeam';
@@ -61,6 +62,22 @@ export default function DashboardScreen() {
   // 미디어 덱을 펼치면 좌측 컬럼만 남기고 나머지를 숨긴다 (WebView 는 다시 마운트되지 않는다)
   const expanded         = useMediaStore(s => s.expanded);
 
+  // 화면을 다섯 손가락으로 터치하면 미디어 음소거 전환 (한 번의 터치 동작에 한 번만)
+  const toggleMute = useMediaStore(s => s.toggleMute);
+  const fiveFired = useRef(false);
+  const onTouchStart = (e: GestureResponderEvent) => {
+    // Android 에서 touches 에 이미 뗀 손가락이 남는 경우가 있어, 최근 0.8초 안에 닿은 것만 센다
+    const { touches, timestamp } = e.nativeEvent;
+    const live = touches.filter(t => Math.abs(timestamp - t.timestamp) < 800).length;
+    if (!fiveFired.current && live >= 5) {
+      fiveFired.current = true;
+      toggleMute();
+    }
+  };
+  const onTouchEnd = (e: GestureResponderEvent) => {
+    if (e.nativeEvent.touches.length === 0) fiveFired.current = false;
+  };
+
   // Adaptive polling interval: 10s when a run is in-progress, 30s otherwise
   const hasRunning = gitActions.some(a => a.status === 'in_progress');
   const actionsInterval = hasRunning ? 10000 : 30000;
@@ -93,7 +110,12 @@ export default function DashboardScreen() {
   useInterval(loadGitActions, actionsInterval);
 
   return (
-    <View style={styles.root}>
+    <View
+      style={styles.root}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
+    >
       <StatusBar
         hidden
         translucent
@@ -159,6 +181,7 @@ export default function DashboardScreen() {
       <ScanBeam />
       <GitPushToast />
       <DigitalReveal />
+      <MuteToast />
     </View>
   );
 }
