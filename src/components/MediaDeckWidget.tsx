@@ -197,6 +197,8 @@ function ServicePlayer({ svc }: { svc: MediaService }) {
         sharedCookiesEnabled
         allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction={false}
+        // 넷플릭스·디즈니+ 등 DRM(Widevine) 콘텐츠 재생 허용 — 없으면 보호된 콘텐츠 요청이 거부된다
+        allowsProtectedMedia
         allowsFullscreenVideo={false}
         setSupportMultipleWindows={false}
         nestedScrollEnabled
