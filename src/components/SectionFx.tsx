@@ -15,7 +15,7 @@ interface Props {
 
 /**
  * main 의 GlitchView 에 대응하는 jin 섹션 연출 래퍼.
- * 가끔 꽃잎이 흩날리고, 오래 비워 두면 꽃가루가 쌓이며, 자기 위치를 등록해 몽글이가 넘어올 수 있게 한다.
+ * 가끔 꽃잎이 흩날리고, 오래 비워 두면 꽃잎이 쌓이며, 자기 위치를 등록해 몽글이가 넘어올 수 있게 한다.
  */
 export default function SectionFx({ children, style, seed, petals = true }: Props) {
   const ref = useRef<View>(null);

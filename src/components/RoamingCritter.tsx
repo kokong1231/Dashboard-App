@@ -468,7 +468,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       }
       const r = Math.random();
 
-      // 오래 비워 둔(꽃가루가 쌓인) 섹션이 있으면 그쪽으로 더 자주 날아간다
+      // 오래 비워 둔(꽃잎이 쌓인) 섹션이 있으면 그쪽으로 더 자주 날아간다
       const others = list.filter(([k]) => k !== section);
       const dusty = others.filter(([k]) => dustLevel(k) >= DUSTY);
       if (others.length > 0 && (r < 0.2 || (dusty.length > 0 && r < 0.35))) {

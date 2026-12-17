@@ -13,13 +13,13 @@ import Animated, {
 import { dustLevel, onClean } from '@/utils/sectionRects';
 
 /**
- * 몽글이가 한동안 들르지 않은 섹션에 꽃가루가 소복소복 쌓인다.
- * 알갱이는 위에서 살랑살랑 흔들리며 천천히 가라앉아 바닥에 쌓이고,
- * 쌓일수록 공중에 떠도는 꽃가루도 조금씩 늘어난다.
+ * 몽글이가 한동안 들르지 않은 섹션에 꽃잎이 소복소복 쌓인다.
+ * 꽃잎은 위에서 빙글빙글 살랑이며 천천히 내려와 바닥에 겹겹이 쌓이고,
+ * 쌓일수록 공중에 흩날리는 꽃잎도 조금씩 늘어난다.
  * 몽글이가 와서 청소하면 살짝 흩날리며 걷히고 반짝인다.
  */
 
-const POLLEN = ['#FFE08A', '#FFD36E', '#FFF1B8', '#F9C6D8', '#F4D9A8'];
+const PETALS = ['#FFB7C5', '#FFC0D8', '#FF99BB', '#F4A7D3', '#FFD1DC', '#FBE3EA'];
 const COUNT = 48;
 const AIRBORNE = 4;
 
@@ -35,13 +35,26 @@ interface GrainSpec {
   x: number; // 0..1
   restFromBottom: number; // px — 바닥에서 얼마나 위에 내려앉는지
   dropRatio: number; // 컨테이너 높이 대비 낙하 거리
-  size: number;
+  size: number; // 꽃잎 폭
+  len: number; // 꽃잎 길이
+  radii: [number, number, number, number]; // TL, TR, BR, BL — 비대칭이라 꽃잎 모양이 된다
+  rest: number; // 내려앉은 뒤 각도
+  spin: number; // 떨어지는 동안 도는 양 (deg)
   color: string;
   threshold: number;
   alpha: number;
   fallMs: number;
   sway: number;
   swayTurns: number;
+}
+
+/** 벚꽃잎 하나 — 폭보다 조금 길고 모서리 둥글기가 비대칭 */
+function petalShape(r: () => number, base: number) {
+  const size = base + r() * 3;
+  const len = size * (1.3 + r() * 0.5);
+  const big = () => size * (0.55 + r() * 0.35);
+  const small = () => size * (0.1 + r() * 0.2);
+  return { size, len, radii: [small(), big(), small(), big()] as GrainSpec['radii'] };
 }
 
 function makeGrains(seed: number): GrainSpec[] {
@@ -53,8 +66,10 @@ function makeGrains(seed: number): GrainSpec[] {
       // 바닥일수록 촘촘한 더미 모양
       restFromBottom: landed ? 30 + r() * 140 : 2 + Math.pow(r(), 2.4) * 16,
       dropRatio: 0.25 + r() * 0.55,
-      size: landed ? 1.5 + Math.round(r() * 1.5) : 2 + Math.round(r() * 2),
-      color: POLLEN[Math.floor(r() * POLLEN.length)],
+      ...petalShape(r, landed ? 4 : 5),
+      rest: r() * 180 - 90,
+      spin: (r() < 0.5 ? -1 : 1) * (240 + r() * 360),
+      color: PETALS[Math.floor(r() * PETALS.length)],
       threshold: r() * 0.92,
       alpha: landed ? 0.3 + r() * 0.25 : 0.55 + r() * 0.4,
       fallMs: 6000 + r() * 6000,
@@ -84,6 +99,9 @@ function Grain({ g, active, w, h }: { g: GrainSpec; active: boolean; w: number; 
       transform: [
         { translateY: -air * drop },
         { translateX: Math.sin(v * Math.PI * 2 * g.swayTurns) * g.sway * air },
+        { rotate: `${g.rest + g.spin * air}deg` },
+        // 떨어질 땐 뒤집히듯 납작해졌다 펴진다
+        { scaleX: 0.55 + 0.45 * Math.abs(Math.cos(air * Math.PI * g.swayTurns)) },
       ],
     };
   });
@@ -94,10 +112,13 @@ function Grain({ g, active, w, h }: { g: GrainSpec; active: boolean; w: number; 
         styles.grain,
         {
           left: g.x * w,
-          top: h - g.restFromBottom - g.size,
+          top: h - g.restFromBottom - g.len,
           width: g.size,
-          height: g.size,
-          borderRadius: g.size / 2,
+          height: g.len,
+          borderTopLeftRadius: g.radii[0],
+          borderTopRightRadius: g.radii[1],
+          borderBottomRightRadius: g.radii[2],
+          borderBottomLeftRadius: g.radii[3],
           backgroundColor: g.color,
         },
         style,
@@ -106,7 +127,7 @@ function Grain({ g, active, w, h }: { g: GrainSpec; active: boolean; w: number; 
   );
 }
 
-/** 공중에 떠도는 꽃가루 — 쌓일수록 진해지고 계속 천천히 가라앉는다 */
+/** 공중에 흩날리는 꽃잎 — 쌓일수록 진해지고 빙글빙글 천천히 내려온다 */
 function Floater({
   index,
   seed,
@@ -127,7 +148,8 @@ function Floater({
       dur: 9000 + r() * 7000,
       delay: r() * 6000,
       sway: 6 + r() * 12,
-      size: 2 + r() * 1.5,
+      spin: (r() < 0.5 ? -1 : 1) * (360 + r() * 360),
+      ...petalShape(r, 5),
     };
   }, [seed, index, w]);
   const t = useSharedValue(0);
@@ -148,6 +170,8 @@ function Floater({
       transform: [
         { translateY: v * (h - 10) },
         { translateX: Math.sin(v * Math.PI * 3) * spec.sway },
+        { rotate: `${v * spec.spin}deg` },
+        { scaleX: 0.55 + 0.45 * Math.abs(Math.cos(v * Math.PI * 4)) },
       ],
     };
   });
@@ -159,9 +183,12 @@ function Floater({
           left: spec.x,
           top: 0,
           width: spec.size,
-          height: spec.size,
-          borderRadius: spec.size,
-          backgroundColor: POLLEN[index % POLLEN.length],
+          height: spec.len,
+          borderTopLeftRadius: spec.radii[0],
+          borderTopRightRadius: spec.radii[1],
+          borderBottomRightRadius: spec.radii[2],
+          borderBottomLeftRadius: spec.radii[3],
+          backgroundColor: PETALS[index % PETALS.length],
         },
         style,
       ]}
@@ -259,5 +286,5 @@ export default memo(PollenDust);
 
 const styles = StyleSheet.create({
   grain: { position: 'absolute' },
-  spark: { position: 'absolute', bottom: 14, fontSize: 11, color: '#FFF1B8' },
+  spark: { position: 'absolute', bottom: 14, fontSize: 11, color: '#FFE4EC' },
 });

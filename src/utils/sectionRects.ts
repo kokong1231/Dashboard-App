@@ -10,8 +10,8 @@ export interface SectionRect {
 
 export const sectionRects = new Map<number, SectionRect>();
 
-// ── 꽃가루 먼지 ──────────────────────────────────────────────────────────────
-// 몽글이가 한동안 들르지 않은 섹션엔 꽃가루가 쌓이고, 와서 청소하면 걷힌다.
+// ── 꽃잎 더미 ───────────────────────────────────────────────────────────────
+// 몽글이가 한동안 들르지 않은 섹션엔 꽃잎이 쌓이고, 와서 청소하면 걷힌다.
 
 const APP_START = Date.now();
 /** 마지막으로 들른 뒤 이만큼 지나면 쌓이기 시작 */
@@ -41,7 +41,7 @@ export function onClean(fn: CleanListener) {
   };
 }
 
-/** 청소 시작 알림 — durMs 동안 먼지가 서서히 걷힌다 */
+/** 청소 시작 알림 — durMs 동안 꽃잎이 서서히 걷힌다 */
 export function cleanSection(id: number, durMs: number) {
   lastVisit.set(id, Date.now() + durMs);
   cleanListeners.forEach(fn => fn(id, durMs));
