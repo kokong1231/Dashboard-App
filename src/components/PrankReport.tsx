@@ -39,6 +39,12 @@ const THEME = {
   pet: COLORS.green,
 };
 
+const SOURCE_LABEL: Record<PrankPlan['source'], string> = {
+  claude: 'by CLAUDE · NEW',
+  library: 'REPLAY · ARCHIVE',
+  local: 'OFFLINE MODE',
+};
+
 /** 데모 한 바퀴: 펫 도착 → 장난(0→1) → 잠깐 감상 → 수습(1→0) → 쉼 */
 const LOOP = { arrive: 700, prank: 1300, hold: 1600, fix: 1200, rest: 700 };
 
@@ -217,7 +223,7 @@ function PrankReport({ hidden = false }: { hidden?: boolean }) {
         <View style={styles.head}>
           <Text style={styles.tag}>{'⚑ PRANK REPORT'}</Text>
           <View style={{ flex: 1 }} />
-          <Text style={styles.src}>{plan.source === 'claude' ? 'by CLAUDE' : 'OFFLINE MODE'}</Text>
+          <Text style={styles.src}>{SOURCE_LABEL[plan.source]}</Text>
           <Text style={styles.x}>{'  ✕'}</Text>
         </View>
         <Text numberOfLines={1} style={styles.title}>{`『${plan.title}』`}</Text>
