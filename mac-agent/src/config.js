@@ -74,7 +74,11 @@ export function loadConfig() {
       version: typeof parsed.version === 'string' ? parsed.version : def.version,
       port: Number.isInteger(parsed.port) ? parsed.port : DEFAULT_PORT,
       buttons: v.buttons,
-      devices: Array.isArray(parsed.devices) ? parsed.devices : [],
+      devices: Array.isArray(parsed.devices)
+        ? parsed.devices.filter(
+            (d) => isObj(d) && isStr(d.id) && isStr(d.name) && isStr(d.tokenHash) && (isStr(d.pairedAt) || Number.isFinite(d.pairedAt)),
+          )
+        : [],
     };
   } catch {
     try {
@@ -92,8 +96,13 @@ export function saveConfig(cfg) {
   fs.mkdirSync(configDir(), { recursive: true });
   const file = configPath();
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
   return next;
 }
 

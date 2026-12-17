@@ -83,3 +83,24 @@ test('validateButtons: app 에 bundleId 없음', () => {
   b[2] = { slot: 2, id: 'a', type: 'app', label: 'x', app: { name: 'X', path: '/Applications/X.app' } };
   assert.equal(validateButtons(b).ok, false);
 });
+
+test('config 파일은 0600 권한으로 저장되고 .tmp 가 남지 않는다', () => {
+  saveConfig(defaultConfig());
+  const mode = fs.statSync(path.join(dir, 'config.json')).mode & 0o777;
+  assert.equal(mode, 0o600);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp')), []);
+});
+
+test('쓰기 실패 시 .tmp 를 지운다', () => {
+  fs.mkdirSync(path.join(dir, 'config.json')); // rename 대상이 디렉터리라 실패
+  assert.throws(() => saveConfig(defaultConfig()));
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp')), []);
+});
+
+test('불러올 때 형식이 맞지 않는 devices 항목은 버린다', () => {
+  const cfg = defaultConfig();
+  const good = { id: 'a', name: 'n', tokenHash: 'ab', pairedAt: 1 };
+  cfg.devices = [good, { id: 'b', name: 'n', pairedAt: 1 }, { id: 'c', name: 'n', tokenHash: 'x' }, null, 'x', { id: 1, name: 'n', tokenHash: 'x', pairedAt: 1 }];
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(cfg));
+  assert.deepEqual(loadConfig().devices, [good]);
+});
