@@ -7,6 +7,8 @@ export interface ProbeMessage {
   artist: string;
   album: string;
   docTitle: string;
+  /** 플레이어 화면에 표시된 제목 — 문서 제목·Media Session 이 없는 서비스(쿠팡플레이)용 */
+  domTitle?: string;
   url: string;
 }
 
@@ -17,6 +19,19 @@ export interface ProbeMessage {
 export const MEDIA_PROBE_JS = `(function(){
   if (window.__mediaProbe) return; window.__mediaProbe = 1;
   var last = '';
+  // 쿠팡플레이: 문서 제목이 늘 '쿠팡플레이'라 플레이어 좌상단 뒤로가기 옆 글자에서 제목을 읽는다.
+  // 컨트롤이 숨으면 요소가 사라질 수 있어 같은 주소에선 마지막 값을 유지한다.
+  var domKey = '', domLast = '';
+  function domTitle(){
+    var t = document.querySelector('.back-button .title');
+    var sub = document.querySelector('.back-button .subtitle');
+    var vjs = document.querySelector('.vjs-title-bar-title');
+    var v = t ? (t.textContent || '') + (sub ? (sub.textContent || '') : '') : (vjs ? vjs.textContent || '' : '');
+    v = v.replace(/\\s+/g, ' ').trim();
+    if (domKey !== location.pathname) { domKey = location.pathname; domLast = ''; }
+    if (v) domLast = v;
+    return domLast;
+  }
   function scan(){
     try {
       var els = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
@@ -30,6 +45,7 @@ export const MEDIA_PROBE_JS = `(function(){
         artist: (md && md.artist) || '',
         album: (md && md.album) || '',
         docTitle: document.title || '',
+        domTitle: domTitle(),
         url: location.href
       });
       if (msg !== last) { last = msg; window.ReactNativeWebView.postMessage(msg); }
@@ -65,5 +81,6 @@ export function resolveTitle(m: ProbeMessage): string {
     .replace(/^\(\d+\)\s*/, '')
     .replace(TITLE_SUFFIX, '')
     .trim();
-  return GENERIC_TITLES.test(doc) ? '' : doc;
+  if (doc && !GENERIC_TITLES.test(doc)) return doc;
+  return (m.domTitle ?? '').trim();
 }
