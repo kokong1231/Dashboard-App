@@ -550,12 +550,122 @@ function TrailDot({
   );
 }
 
+// ── 순간이동 (데이터 전송) ───────────────────────────────────────────────────
+// 몸이 세로 빛줄기로 분해되고, 패킷들이 목적지로 쏘아진 뒤 그 자리에서 다시 조립된다.
+
+interface Transfer {
+  key: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const PACKETS = 8;
+const PACKET_MS = 380;
+const PACKET_GAP = 40;
+/** 마지막 패킷이 도착하기까지 */
+const TRANSFER_MS = PACKET_MS + PACKET_GAP * (PACKETS - 1);
+
+function PacketDot({ tr, i }: { tr: Transfer; i: number }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.set(
+      withDelay(
+        i * PACKET_GAP,
+        withTiming(1, { duration: PACKET_MS, easing: Easing.inOut(Easing.cubic) }),
+      ),
+    );
+  }, [t, i]);
+  const style = useAnimatedStyle(() => ({
+    opacity: t.value > 0 && t.value < 1 ? 1 : 0,
+    transform: [
+      { translateX: (tr.x1 - tr.x0) * t.value },
+      { translateY: (tr.y1 - tr.y0) * t.value },
+      // 빠르게 날아가는 구간에선 길게 늘어진다
+      { scaleX: 1 + Math.sin(Math.PI * t.value) * 1.5 },
+    ],
+  }));
+  const big = i % 3 === 0;
+  return (
+    <Animated.View
+      style={[
+        styles.packet,
+        big && styles.packetBig,
+        { left: tr.x0 - (big ? 3 : 2), top: tr.y0 - (big ? 3 : 2) + ((i % 3) - 1) * 4 },
+        { backgroundColor: i % 2 ? COLORS.cyan : COLORS.greenBright },
+        style,
+      ]}
+    />
+  );
+}
+
+/** 출발점과 도착점을 잇는 전송 링크 — 번쩍 그어졌다가 사라진다 */
+function TransferLink({ tr }: { tr: Transfer }) {
+  const o = useSharedValue(0);
+  useEffect(() => {
+    o.set(
+      withSequence(
+        withTiming(0.55, { duration: 80 }),
+        withDelay(TRANSFER_MS - 160, withTiming(0, { duration: 260 })),
+      ),
+    );
+  }, [o]);
+  const style = useAnimatedStyle(() => ({ opacity: o.value }));
+  const len = Math.hypot(tr.x1 - tr.x0, tr.y1 - tr.y0);
+  const angle = Math.atan2(tr.y1 - tr.y0, tr.x1 - tr.x0);
+  return (
+    <Animated.View
+      style={[
+        styles.link,
+        {
+          width: len,
+          left: (tr.x0 + tr.x1) / 2 - len / 2,
+          top: (tr.y0 + tr.y1) / 2,
+          transform: [{ rotate: `${angle}rad` }],
+        },
+        style,
+      ]}
+    />
+  );
+}
+
+/** 양 끝에서 퍼지는 접속 링 */
+function PortRing({ x, y, delay }: { x: number; y: number; delay: number }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.set(withDelay(delay, withTiming(1, { duration: 520, easing: Easing.out(Easing.quad) })));
+  }, [t, delay]);
+  const style = useAnimatedStyle(() => ({
+    opacity: t.value > 0 ? (1 - t.value) * 0.9 : 0,
+    transform: [{ scaleX: 0.3 + t.value * 1.4 }, { scaleY: 0.15 + t.value * 0.5 }],
+  }));
+  return <Animated.View style={[styles.port, { left: x - 30, top: y - 30 }, style]} />;
+}
+
+function TransferFx({ tr }: { tr: Transfer }) {
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <TransferLink tr={tr} />
+      <PortRing x={tr.x0} y={tr.y0} delay={0} />
+      <PortRing x={tr.x1} y={tr.y1} delay={TRANSFER_MS - 120} />
+      {Array.from({ length: PACKETS }, (_, i) => (
+        <PacketDot key={i} tr={tr} i={i} />
+      ))}
+    </View>
+  );
+}
+
 // ── 행동 ─────────────────────────────────────────────────────────────────────
 
 type Mode = 'idle' | 'move' | 'rest' | 'talk' | 'fix' | 'held';
 
 const MUTTER = ['>_', 'sudo…', 'git push?', '0x1F', 'lgtm', '200 OK', '♪', 'brb'];
 const TRAVEL_TALK = ['ping…', 'cd ..', 'ssh →', '>>'];
+const SEND_TALK = ['scp →', 'upload…', 'tx ▶', 'sync…'];
+const RECV_TALK = ['rx ✓', '200 OK', 'ack', 'synced'];
+/** 다른 섹션으로 갈 때 순간이동할 확률 */
+const TELEPORT_CHANCE = 0.4;
 const SLEEPY = ['zZ', 'idle…', '…'];
 const FIX_START = ['hotfix!', 'on it', 'debug…', '패치 간다'];
 const SNARK = ['DENIED', '흥.', '403', 'nope.', '…무시'];
@@ -633,6 +743,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const snub = useSharedValue(0);
   const eye = useSharedValue(1);
   const eyeBlink = useSharedValue(0);
+  const warp = useSharedValue(0);
+  const [transfer, setTransfer] = useState<Transfer | null>(null);
   const beam = useSharedValue(0.7);
   const glitch = useSharedValue(0.05);
   const flow = useSharedValue(0);
@@ -751,6 +863,40 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       onCurve.set(0);
       cancelAnimation(tp);
       setTrail(null);
+      cancelAnimation(warp);
+      warp.set(withTiming(0, { duration: 120 }));
+      setTransfer(null);
+    };
+
+    // 데이터 전송처럼: 분해 → 패킷 전송 → 도착지에서 재조립
+    const teleportTo = (tx: number, ty: number, after: () => void) => {
+      const o = { x: SPRITE_W / 2, y: SPRITE_H / 2 };
+      face.set(tx < pos.x ? -1 : 1);
+      setBubble(pick(SEND_TALK));
+      glitch.set(0.6);
+      warp.set(withTiming(1, { duration: 420, easing: Easing.in(Easing.quad) }));
+      later(() => {
+        setBubble(null);
+        setTransfer({
+          key: Date.now(),
+          x0: pos.x + o.x,
+          y0: pos.y + o.y,
+          x1: tx + o.x,
+          y1: ty + o.y,
+        });
+        x.set(tx);
+        y.set(ty);
+        pos = { x: tx, y: ty };
+        later(() => {
+          warp.set(withTiming(0, { duration: 480, easing: Easing.out(Easing.quad) }));
+          later(() => {
+            setTransfer(null);
+            glitch.set(GLITCH.move);
+            setBubble(pick(RECV_TALK));
+            later(after, 700);
+          }, 480);
+        }, TRANSFER_MS - 60);
+      }, 440);
     };
     const travelTo = (tx: number, ty: number, dur: number, after: () => void) => {
       const x0 = pos.x;
@@ -837,10 +983,13 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         const dist = Math.hypot(tx - pos.x, tg.y - pos.y);
         section = id;
         setMode('move');
-        setBubble(bad.length > 0 ? '!' : Math.random() < 0.6 ? pick(TRAVEL_TALK) : null);
-        travelTo(tx, tg.y, Math.min(4500, Math.max(1300, (dist / 170) * 1000)), () =>
-          corrupted(id) ? fix() : settle(),
-        );
+        const arrive = () => (corrupted(id) ? fix() : settle());
+        if (Math.random() < TELEPORT_CHANCE) {
+          teleportTo(tx, tg.y, arrive);
+        } else {
+          setBubble(bad.length > 0 ? '!' : Math.random() < 0.6 ? pick(TRAVEL_TALK) : null);
+          travelTo(tx, tg.y, Math.min(4500, Math.max(1300, (dist / 170) * 1000)), arrive);
+        }
       } else if (r < 0.55) {
         const tx = rand(g.minX, g.maxX);
         setMode('move');
@@ -954,7 +1103,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       if (timer) clearTimeout(timer);
       stopTicker();
     };
-  }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve, glitch]);
+  }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve, glitch, warp]);
 
   // 살짝 탭 → 보호막, 끌면 → 잡아서 옮기기
   // eslint-disable-next-line react-hooks/refs
@@ -1001,6 +1150,15 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     transform: [{ scaleX: snub.value > 0.5 ? -face.value : face.value }],
   }));
   // 홀로그램 깜빡임 — 대체로 은은하고, 글리치 순간엔 크게 흐려지거나 납작해진다
+  // 분해·재조립 — 세로 빛줄기로 좁아지며 사라졌다가 다시 펴진다
+  const warpStyle = useAnimatedStyle(() => ({
+    opacity: 1 - warp.value,
+    transform: [{ scaleX: 1 - warp.value * 0.88 }, { scaleY: 1 + warp.value * 0.5 }],
+  }));
+  const buildLine = useAnimatedStyle(() => ({
+    opacity: warp.value > 0.02 && warp.value < 0.98 ? 1 : 0,
+    transform: [{ translateY: (1 - warp.value) * SPRITE_H }],
+  }));
   const holoStyle = useAnimatedStyle(() => {
     const k = Math.floor(clk.value * 180);
     const on = rnd(k, 2) < glitch.value;
@@ -1012,7 +1170,9 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const scanStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: (clk.value * 60) % 4 }],
   }));
-  const beamWrap = useAnimatedStyle(() => ({ opacity: beam.value > 0.02 ? 1 : 0 }));
+  const beamWrap = useAnimatedStyle(() => ({
+    opacity: beam.value > 0.02 ? 1 - warp.value : 0,
+  }));
   const emitter = useAnimatedStyle(() => ({
     opacity: beam.value * (0.6 + 0.4 * (1 - bob.value)),
     transform: [{ scaleX: 0.7 + beam.value * 0.3 }],
@@ -1040,6 +1200,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
           ))}
         </View>
       )}
+      {ready && !hidden && transfer && <TransferFx key={transfer.key} tr={transfer} />}
       {ready && !hidden && (
         <Animated.View style={[styles.mover, moverStyle]} pointerEvents="box-none">
           <Animated.View style={[styles.beam, beamWrap]} pointerEvents="none">
@@ -1085,34 +1246,37 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
 
           <View {...pan.panHandlers} hitSlop={12}>
             <Animated.View style={[styles.sprite, floatStyle]}>
-              <Animated.View style={[StyleSheet.absoluteFill, holoStyle]}>
-                <Ghost color="rgba(255, 40, 120, 0.7)" dir={-1} clk={clk} glitch={glitch} />
-                <Ghost color="rgba(0, 220, 255, 0.7)" dir={1} clk={clk} glitch={glitch} />
-                <Animated.View style={[StyleSheet.absoluteFill, flipStyle]}>
-                  {BANDS.map(([a, b], i) => (
-                    <Band
-                      key={i}
-                      from={a}
-                      to={b}
-                      index={i}
-                      tipsB={tips}
-                      eye={eye}
-                      blink={eyeBlink}
-                      clk={clk}
-                      glitch={glitch}
-                    />
-                  ))}
-                </Animated.View>
-                {mode === 'fix' && <ScreenGlow clk={clk} />}
-                {/* 주사선 */}
-                <View style={styles.scanClip} pointerEvents="none">
-                  <Animated.View style={scanStyle}>
-                    {Array.from({ length: 13 }, (_, i) => (
-                      <View key={i} style={styles.scanLine} />
+              <Animated.View style={[StyleSheet.absoluteFill, warpStyle]}>
+                <Animated.View style={[StyleSheet.absoluteFill, holoStyle]}>
+                  <Ghost color="rgba(255, 40, 120, 0.7)" dir={-1} clk={clk} glitch={glitch} />
+                  <Ghost color="rgba(0, 220, 255, 0.7)" dir={1} clk={clk} glitch={glitch} />
+                  <Animated.View style={[StyleSheet.absoluteFill, flipStyle]}>
+                    {BANDS.map(([a, b], i) => (
+                      <Band
+                        key={i}
+                        from={a}
+                        to={b}
+                        index={i}
+                        tipsB={tips}
+                        eye={eye}
+                        blink={eyeBlink}
+                        clk={clk}
+                        glitch={glitch}
+                      />
                     ))}
                   </Animated.View>
-                </View>
+                  {mode === 'fix' && <ScreenGlow clk={clk} />}
+                  {/* 주사선 */}
+                  <View style={styles.scanClip} pointerEvents="none">
+                    <Animated.View style={scanStyle}>
+                      {Array.from({ length: 13 }, (_, i) => (
+                        <View key={i} style={styles.scanLine} />
+                      ))}
+                    </Animated.View>
+                  </View>
+                </Animated.View>
               </Animated.View>
+              <Animated.View style={[styles.buildLine, buildLine]} pointerEvents="none" />
               {mode === 'held' && (
                 <>
                   <Sweat side={1} flow={flow} />
@@ -1134,6 +1298,25 @@ export default memo(HoloCritter);
 const styles = StyleSheet.create({
   mover: { position: 'absolute', left: 0, top: 0, width: SPRITE_W, alignItems: 'center' },
   sprite: { width: SPRITE_W, height: SPRITE_H },
+  packet: { position: 'absolute', width: 4, height: 4 },
+  packetBig: { width: 6, height: 6 },
+  link: { position: 'absolute', height: 1, backgroundColor: COLORS.greenBright },
+  port: {
+    position: 'absolute',
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    borderWidth: 2,
+    borderColor: COLORS.cyan,
+  },
+  buildLine: {
+    position: 'absolute',
+    top: -1,
+    left: -6,
+    right: -6,
+    height: 2,
+    backgroundColor: COLORS.greenBright,
+  },
   trailDot: {
     position: 'absolute',
     width: 2,
