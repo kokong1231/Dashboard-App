@@ -48,6 +48,8 @@ export const MEDIA_SERVICES: MediaService[] = [
     color: '#1F6BFF',
     url: 'https://www.wavve.com/',
     kind: 'video',
+    // 모바일 UA 면 m.wavve.com 으로 보내 재생이 막힌다 → X11 데스크톱 UA 로 www 를 쓴다
+    desktop: true,
   },
   {
     id: 'tving',
