@@ -27,6 +27,7 @@ import TechBriefWidget from '@/components/TechBriefWidget';
 import NewsWidget from '@/components/NewsWidget';
 import SysMonitorWidget from '@/components/SysMonitorWidget';
 import GitPushToast from '@/components/GitPushToast';
+import HoloCritter from '@/components/HoloCritter';
 import { COLORS, SPACING } from '@/theme';
 import { useInterval } from '@/hooks/useInterval';
 import { useHourlyBrief } from '@/hooks/useHourlyBrief';
@@ -200,6 +201,8 @@ export default function DashboardScreen() {
         </View>
       </Animated.View>
 
+      {/* 섹션을 넘나들며 오염된 신호를 패치하는 홀로그램 후드 캐릭터 (미디어 전체화면 중엔 숨김) */}
+      <HoloCritter hidden={expanded} />
       <ScanBeam />
       <GitPushToast />
       <DigitalReveal />
