@@ -27,7 +27,8 @@ import {
 
 // ── 도트 스프라이트 ───────────────────────────────────────────────────────────
 // 후드를 푹 눌러쓴 동그란 머리. 몸 없이 머리만 홀로그램으로 투사된다. 16×16 픽셀, 한 픽셀 = P dp.
-// . 투명  o 외곽선  k 후드  h 후드 반사광  d 후드 안쪽 그늘  f 얼굴  c 볼터치
+// . 투명  o 외곽선  k 후드  h 후드 반사광  d 후드 안쪽 그늘  f 얼굴 자리의 깊은 그림자  v 턱 쪽 옅은 그림자
+// 얼굴은 후드 그림자에 가려 보이지 않는다 — 감정은 몸짓·말풍선·글리치로만 드러낸다.
 
 const P = 3;
 const BODY = [
@@ -40,8 +41,8 @@ const BODY = [
   'okdffffffffffdko',
   'okdffffffffffdko',
   'okdffffffffffdko',
-  'okdfcffffffcfdko',
-  'okkdffffffffdkko',
+  'okdffffffffffdko',
+  'okkdvvvvvvvvdkko',
   '.okkddddddddkko.',
   '.okkkkkkkkkkkko.',
   '..ookkkkkkkkoo..',
@@ -57,117 +58,14 @@ const PALETTE: Record<string, string> = {
   k: 'rgba(0, 200, 80, 0.38)',
   h: 'rgba(140, 255, 180, 0.75)',
   d: 'rgba(0, 80, 35, 0.6)',
-  f: 'rgba(205, 255, 222, 0.88)',
-  c: 'rgba(255, 140, 175, 0.8)',
-  e: '#00260b',
+  f: 'rgba(0, 6, 2, 0.96)',
+  v: 'rgba(0, 34, 14, 0.92)',
   s: '#b8ffd0',
   t: '#00ffff',
-  g: '#00ffff',
 };
 
 type Px = [number, number, string];
 const px = (pts: [number, number][], c: string): Px[] => pts.map(([x, y]): Px => [x, y, c]);
-
-// 표정 (눈·입)
-const FACE_OPEN = px(
-  [
-    [5, 7],
-    [5, 8],
-    [10, 7],
-    [10, 8],
-  ],
-  'e',
-);
-const FACE_BLINK = px(
-  [
-    [4, 8],
-    [5, 8],
-    [10, 8],
-    [11, 8],
-  ],
-  'e',
-);
-const FACE_SLEEP = px(
-  [
-    [4, 8],
-    [5, 8],
-    [6, 8],
-    [9, 8],
-    [10, 8],
-    [11, 8],
-  ],
-  'e',
-);
-// 무시: 눈꺼풀 반쯤 내리고 곁눈질, 입은 일자
-const FACE_MEH = [
-  ...px(
-    [
-      [4, 7],
-      [5, 7],
-      [6, 7],
-      [9, 7],
-      [10, 7],
-      [11, 7],
-    ],
-    'e',
-  ),
-  ...px(
-    [
-      [6, 8],
-      [11, 8],
-      [7, 10],
-      [8, 10],
-    ],
-    'e',
-  ),
-];
-// 당황: > <  + 벌린 입
-const FACE_PANIC = px(
-  [
-    [4, 7],
-    [5, 8],
-    [4, 9],
-    [11, 7],
-    [10, 8],
-    [11, 9],
-    [7, 10],
-    [8, 10],
-  ],
-  'e',
-);
-// 집중: 안경 쓰고 한 점 응시
-const FACE_FOCUS = [
-  ...px(
-    [
-      [5, 8],
-      [10, 8],
-    ],
-    'e',
-  ),
-  ...px(
-    [
-      [4, 7],
-      [5, 7],
-      [6, 7],
-      [4, 8],
-      [6, 8],
-      [4, 9],
-      [5, 9],
-      [6, 9],
-      [7, 7],
-      [8, 7],
-      [9, 7],
-      [10, 7],
-      [11, 7],
-      [9, 8],
-      [11, 8],
-      [9, 9],
-      [10, 9],
-      [11, 9],
-    ],
-    'g',
-  ),
-];
 
 // 후드 끈 — 두 프레임을 번갈아 보여 살랑이게
 const STRINGS = px(
@@ -263,7 +161,6 @@ const BANDS: [number, number][] = [
 const Band = memo(function Band({
   from,
   to,
-  face,
   tipsB,
   index,
   clk,
@@ -271,7 +168,6 @@ const Band = memo(function Band({
 }: {
   from: number;
   to: number;
-  face: Px[];
   tipsB: SharedValue<number>;
   index: number;
   clk: SharedValue<number>;
@@ -294,7 +190,6 @@ const Band = memo(function Band({
       {BODY.slice(from, to).map((r, i) => (
         <PixelRow key={i} row={r} y={from + i} />
       ))}
-      <Pixels pts={face.filter(inBand)} />
       <Pixels pts={STRINGS.filter(inBand)} />
       {to > 15 && (
         <>
@@ -669,7 +564,6 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode>('idle');
   const [bubble, setBubble] = useState<string | null>(null);
-  const [blink, setBlink] = useState(false);
   const [shieldKey, setShieldKey] = useState(0);
   const [snark, setSnark] = useState<string | null>(null);
   const modeRef = useRef<Mode>('idle');
@@ -724,22 +618,6 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     beam.set(withTiming(BEAM[mode], { duration: 260 }));
     glitch.set(GLITCH[mode]);
   }, [mode, beam, glitch]);
-
-  // 가끔 눈 깜빡임
-  useEffect(() => {
-    let id: ReturnType<typeof setTimeout>;
-    const loop = () => {
-      id = setTimeout(() => {
-        setBlink(true);
-        id = setTimeout(() => {
-          setBlink(false);
-          loop();
-        }, 140);
-      }, rand(2500, 5500));
-    };
-    loop();
-    return () => clearTimeout(id);
-  }, []);
 
   const measureRoot = () => {
     rootRef.current?.measureInWindow((ox, oy) => {
@@ -1075,19 +953,6 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     transform: [{ scaleX: 0.7 + beam.value * 0.3 }],
   }));
 
-  const faceMap =
-    mode === 'held'
-      ? FACE_PANIC
-      : snark
-      ? FACE_MEH
-      : mode === 'fix'
-      ? FACE_FOCUS
-      : mode === 'rest'
-      ? FACE_SLEEP
-      : blink
-      ? FACE_BLINK
-      : FACE_OPEN;
-
   // 무시 중엔 말풍선을 덮어쓰되, 패치 진행률은 그대로 둔다
   const shownBubble = snark && mode !== 'fix' ? snark : bubble;
   const bubbleKind = mode === 'held' ? 'panic' : snark && mode !== 'fix' ? 'snark' : 'normal';
@@ -1165,7 +1030,6 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
                       from={a}
                       to={b}
                       index={i}
-                      face={faceMap}
                       tipsB={tips}
                       clk={clk}
                       glitch={glitch}
