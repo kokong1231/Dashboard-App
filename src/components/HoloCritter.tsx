@@ -931,6 +931,25 @@ const PRIO: Record<TaskKind, number> = { prankOut: 0, prankFix: 1, cross: 2, fix
 const DOUBLE_TAP_MS = 280;
 const PLOT_TALK = ['hmm…', 'exploit 탐색…', 'plan.exe', '흐흐…', 'scanning jin…'];
 const BUSY_TALK = ['잠깐만!', 'busy…', '하던 거 마저'];
+/** 장난을 다 수습했을 때 — 무작위 */
+const DONE_TALK = [
+  'restored ✓',
+  'rollback 완료 ✓',
+  'git revert 성공',
+  'hotfix 배포 끝',
+  'exit 0 ✓',
+  'bug squashed 🐛✗',
+  '정상화 100%',
+  '다음엔 방화벽 친다',
+  '로그 다 따놨어 jin',
+  'diff 깨끗 ✓',
+  '백신 검사: 이상 무',
+  'uptime 복구 ✓',
+  '흥, 5분 컷',
+  '보안 패치 적용 완료',
+];
+const LEAVE_TALK = ['다녀온다 ▶', 'brb', 'ssh jin@…', '접속 간다', '로그아웃 ㅋ'];
+const BACK_TALK = ['로그인 ✓', 'back online', 'return 0;'];
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -1416,73 +1435,87 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
 
     // ── 장난 원정: 상대 대시보드로 전송돼 갔다가 돌아온다 ─────────────────────
     const prank = () => usePrankStore.getState();
-    const edgeSpot = () => ({
-      x: SCREEN_W - (originRef.current?.x ?? 0) + 30,
-      y: pos.y - 40,
-    });
     let plotTicker: ReturnType<typeof setInterval> | null = null;
     const stopPlot = () => {
       if (plotTicker) clearInterval(plotTicker);
       plotTicker = null;
     };
 
+    // 화면 오른쪽 끝 너머 (스프라이트가 완전히 사라지는 곳) / 끝에 반쯤 걸친 곳
+    const offX = () => SCREEN_W - (originRef.current?.x ?? 0) + 24;
+    const peekX = () => SCREEN_W - (originRef.current?.x ?? 0) - SPRITE_W * 0.55;
+    const RUN_PX_S = 520;
+    let home = { x: 0, y: 0 };
+
+    /** 오른쪽 화면 밖으로 달려 나간다 — 끝에서 한 번 돌아보고 쏙 */
     const depart = () => {
       const plan = prank().out.plan;
       stopPlot();
       cancelAnimation(lookX);
       lookX.set(withTiming(0, { duration: 150 }));
+      home = { ...pos };
       face.set(1);
-      setMode('move');
+      setMode('talk');
       setBubble(plan?.prankLines[0] ?? 'hehe');
-      glitch.set(0.6);
+      // 출발 준비: 몸을 낮췄다가
+      sink.set(withSequence(withTiming(0.6, { duration: 260 }), withSpring(0, { damping: 9 })));
       later(() => {
         setBubble(null);
-        warp.set(withTiming(1, { duration: 420, easing: Easing.in(Easing.quad) }));
-        later(() => {
-          const o = { x: SPRITE_W / 2, y: SPRITE_H / 2 };
-          const e = edgeSpot();
-          setTransfer({ key: Date.now(), x0: pos.x + o.x, y0: pos.y + o.y, x1: e.x, y1: e.y });
+        setMode('move');
+        glitch.set(0.35);
+        const px = Math.max(pos.x, peekX());
+        moveTo(px, pos.y, Math.max(350, ((px - pos.x) / RUN_PX_S) * 1000), () => {
+          // 화면 끝에서 돌아보며 한마디
+          face.set(-1);
+          setMode('talk');
+          setBubble(pick(LEAVE_TALK));
           later(() => {
-            setTransfer(null);
-            glitch.set(GLITCH.idle);
-            goneRef.current = true;
-            prank().departed();
-          }, TRANSFER_MS + 80);
-        }, 440);
-      }, 900);
+            setBubble(null);
+            face.set(1);
+            setMode('move');
+            moveTo(offX(), pos.y, 380, () => {
+              glitch.set(GLITCH.idle);
+              goneRef.current = true;
+              prank().departed();
+            });
+          }, 900);
+        });
+      }, 1000);
     };
 
+    /** 오른쪽 화면 밖에서 달려 들어와 제자리로 */
     const comeBack = () => {
       const plan = prank().out.plan;
-      const o = { x: SPRITE_W / 2, y: SPRITE_H / 2 };
-      const e = edgeSpot();
-      setTransfer({ key: Date.now(), x0: e.x, y0: e.y, x1: pos.x + o.x, y1: pos.y + o.y });
-      later(() => {
-        warp.set(withTiming(0, { duration: 480, easing: Easing.out(Easing.quad) }));
+      // 혹시 다른 곳에 있었다면 화면 밖 같은 높이로 옮겨 둔다
+      pos = { x: offX(), y: home.y };
+      x.set(pos.x);
+      y.set(pos.y);
+      warp.set(0);
+      goneRef.current = false;
+      setMode('move');
+      setBubble(pick(BACK_TALK));
+      moveTo(home.x, home.y, Math.max(600, ((pos.x - home.x) / RUN_PX_S) * 1000), () => {
+        face.set(1);
+        setMode('talk');
+        prank().returned();
+        // 낄낄대며 자랑
+        setBubble(plan?.brag ?? 'mission complete');
+        rot.set(
+          withRepeat(
+            withSequence(withTiming(-7, { duration: 110 }), withTiming(7, { duration: 110 })),
+            6,
+            true,
+          ),
+        );
         later(() => {
-          setTransfer(null);
-          goneRef.current = false;
-          setMode('talk');
-          prank().returned();
-          // 낄낄대며 자랑
-          setBubble(plan?.brag ?? 'mission complete');
-          rot.set(
-            withRepeat(
-              withSequence(withTiming(-7, { duration: 110 }), withTiming(7, { duration: 110 })),
-              6,
-              true,
-            ),
-          );
+          setBubble(plan?.prankLines[1] ?? 'ㅋㅋ');
           later(() => {
-            setBubble(plan?.prankLines[1] ?? 'ㅋㅋ');
-            later(() => {
-              cancelAnimation(rot);
-              rot.set(withSpring(0, { damping: 10 }));
-              settle([1200, 2000]);
-            }, 2200);
-          }, 4200);
-        }, 480);
-      }, TRANSFER_MS - 60);
+            cancelAnimation(rot);
+            rot.set(withSpring(0, { damping: 10 }));
+            settle([1200, 2000]);
+          }, 2200);
+        }, 4200);
+      });
     };
 
     runners.prankOut = () => {
@@ -1531,8 +1564,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
           stopTicker();
           prank().fixDone();
           sink.set(withSpring(0, { damping: 10 }));
-          setBubble('restored ✓');
-          later(() => settle([800, 1600]), 1400);
+          setBubble(pick(DONE_TALK));
+          later(() => settle([800, 1600]), 1800);
         }, ms);
       };
       if (!g) return fixHere();
