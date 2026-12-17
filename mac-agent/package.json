@@ -1,0 +1,13 @@
+{
+  "name": "ohs-deck-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.js",
+    "install-agent": "node scripts/install-agent.js",
+    "uninstall-agent": "node scripts/uninstall-agent.js"
+  }
+}
