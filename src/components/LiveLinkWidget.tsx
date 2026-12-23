@@ -34,6 +34,7 @@ import {
 } from '@/store/useLinkStore';
 import { computeStats, formatDuration, formatElapsed } from '@/utils/mediaStats';
 import type { PersonInsight } from '@/api/mediaInsightApi';
+import { startAmbient } from '@/utils/ambient';
 import { useCrossLinkStore } from '@/store/useCrossLinkStore';
 import BlinkCursor from './BlinkCursor';
 
@@ -51,12 +52,17 @@ function useTicker(ms: number) {
 function PresenceDot({ color, pulse }: { color: string; pulse: boolean }) {
   const o = useSharedValue(1);
   useEffect(() => {
-    o.value = pulse
-      ? withRepeat(
-          withSequence(withTiming(0.2, { duration: 700 }), withTiming(1, { duration: 700 })),
-          -1,
-        )
-      : withTiming(1);
+    if (!pulse) {
+      o.value = withTiming(1);
+      return;
+    }
+    return startAmbient(
+      o,
+      withRepeat(
+        withSequence(withTiming(0.2, { duration: 700 }), withTiming(1, { duration: 700 })),
+        -1,
+      ),
+    );
   }, [pulse, o]);
   const st = useAnimatedStyle(() => ({ opacity: o.value }));
   return <Animated.View style={[styles.dot, { backgroundColor: color }, st]} />;

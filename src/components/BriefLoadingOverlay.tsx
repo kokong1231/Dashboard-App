@@ -12,6 +12,7 @@ import PulseText from './PulseText';
 import { BriefPhase } from '@/store/useTechBriefStore';
 import { useInterval } from '@/hooks/useInterval';
 import { COLORS, FONTS, SPACING } from '@/theme';
+import { startAmbient } from '@/utils/ambient';
 
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 const STEPS: { phase: BriefPhase; label: string; detail: string }[] = [
@@ -52,11 +53,13 @@ export default function BriefLoadingOverlay({ phase, startedAt, solid }: Props) 
   const sweep = useSharedValue(0);
 
   useEffect(() => {
-    scan.value = withRepeat(withTiming(1, { duration: 1800, easing: Easing.linear }), -1, false);
-    sweep.value = withRepeat(
-      withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }),
-      -1,
-      true,
+    startAmbient(
+      scan,
+      withRepeat(withTiming(1, { duration: 1800, easing: Easing.linear }), -1, false),
+    );
+    startAmbient(
+      sweep,
+      withRepeat(withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }), -1, true),
     );
     return () => {
       cancelAnimation(scan);

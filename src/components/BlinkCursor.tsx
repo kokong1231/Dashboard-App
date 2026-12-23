@@ -6,6 +6,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '@/theme';
+import { startAmbient } from '@/utils/ambient';
 
 interface BlinkCursorProps {
   color?: string;
@@ -21,8 +22,8 @@ export default function BlinkCursor({
   const opacity = useSharedValue(1);
 
   useEffect(() => {
-    opacity.value = withRepeat(withTiming(0, { duration: 450 }), -1, true);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return startAmbient(opacity, withRepeat(withTiming(0, { duration: 450 }), -1, true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const animStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
@@ -37,7 +38,8 @@ export default function BlinkCursor({
           lineHeight: size * 1.2,
         },
         animStyle,
-      ]}>
+      ]}
+    >
       {char}
     </Animated.Text>
   );

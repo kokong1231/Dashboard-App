@@ -11,6 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { COLORS } from '@/theme';
+import { startAmbient } from '@/utils/ambient';
 
 interface Props {
   active: boolean;
@@ -51,12 +52,15 @@ function Bar({
     const p = PATTERNS[i % PATTERNS.length];
     const d = 170 + i * 35;
     const ease = Easing.inOut(Easing.quad);
-    v.value = withDelay(
-      i * 90,
-      withRepeat(
-        withSequence(...p.map(t => withTiming(t, { duration: d, easing: ease }))),
-        -1,
-        true,
+    startAmbient(
+      v,
+      withDelay(
+        i * 90,
+        withRepeat(
+          withSequence(...p.map(t => withTiming(t, { duration: d, easing: ease }))),
+          -1,
+          true,
+        ),
       ),
     );
     return () => cancelAnimation(v);

@@ -14,6 +14,7 @@ import Animated, {
 import { COLORS, FONTS } from '@/theme';
 import PrankSection from './PrankFx';
 import { corruptionLevel, onRepair, sectionRects, Tier, tierOf } from '@/utils/sectionRects';
+import { startAmbient } from '@/utils/ambient';
 
 // 512px 타일(@2x → 256dp). 대부분 투명하고 밝은/어두운 입자와 가로 긁힘이 섞여 있다.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -117,7 +118,7 @@ function GlitchView({ children, style, seed = 0 }: GlitchViewProps) {
       const rest = repairRef.current ? 500 + Math.random() * 400 : cfg.rest(seed);
       frames.set(Math.max(10, Math.round(burst / 32)));
       t.set(0);
-      t.set(withTiming(1, { duration: burst, easing: Easing.linear }));
+      startAmbient(t, withTiming(1, { duration: burst, easing: Easing.linear }));
       timer = setTimeout(run, burst + rest);
     };
     kickRef.current = () => {
@@ -154,7 +155,8 @@ function GlitchView({ children, style, seed = 0 }: GlitchViewProps) {
     pulse.set(0);
     const ms = repairing ? 500 : cfg.pulseMs;
     if (ms > 0) {
-      pulse.set(
+      startAmbient(
+        pulse,
         withRepeat(withTiming(1, { duration: ms, easing: Easing.inOut(Easing.quad) }), -1, true),
       );
     }
@@ -168,8 +170,8 @@ function GlitchView({ children, style, seed = 0 }: GlitchViewProps) {
         repairRef.current = true;
         setRepairing(true);
         prog.set(0);
-        prog.set(withTiming(1, { duration: durMs, easing: Easing.inOut(Easing.quad) }));
-        power.set(withTiming(0.25, { duration: durMs }));
+        startAmbient(prog, withTiming(1, { duration: durMs, easing: Easing.inOut(Easing.quad) }));
+        startAmbient(power, withTiming(0.25, { duration: durMs }));
         kickRef.current();
         setTimeout(() => {
           repairRef.current = false;

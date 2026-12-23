@@ -2,6 +2,7 @@ import React, { memo, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { COLORS } from '@/theme';
+import { FRAME_LIMITER_JS, canLimitFrames } from '@/utils/webFrameLimiter';
 
 // Claude가 생성한 애니메이션 HTML 조각을 격리된 WebView에서 재생.
 // CSP로 모든 외부 요청을 차단하고, 첫 로드 이후의 내비게이션도 막는다.
@@ -10,11 +11,15 @@ function wrapFragment(fragment: string): string {
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;">
 <style>
-html,body{margin:0;height:100%;background:#000;color:${COLORS.green};font-family:monospace;overflow:hidden;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:#000;color:${
+    COLORS.green
+  };font-family:monospace;overflow:hidden;-webkit-user-select:none;user-select:none}
 #stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 #stage>svg{width:100%;height:100%}
 body:after{content:'';position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px)}
-</style></head><body><div id="stage">${fragment}</div></body></html>`;
+</style>${
+    canLimitFrames(fragment) ? `<script>${FRAME_LIMITER_JS}</script>` : ''
+  }</head><body><div id="stage">${fragment}</div></body></html>`;
 }
 
 function BriefAnimationStage({ html }: { html: string }) {

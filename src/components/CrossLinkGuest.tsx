@@ -5,6 +5,7 @@ import Animated, {
   FadeIn,
   FadeOut,
   SharedValue,
+  cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -14,6 +15,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '@/theme';
 import { ARRIVE_MS, CrossPhase, Spot, useCrossLinkStore } from '@/store/useCrossLinkStore';
+import { startAmbient } from '@/utils/ambient';
 
 // ── jin 의 몽글이 (전송돼 온 사본) ───────────────────────────────────────────
 // jin 대시보드에서 사는 우주 헬멧 몽글이를 그대로 옮겨 그리고,
@@ -201,7 +203,10 @@ function LinkLine({ host, guest, who }: { host: Spot; guest: Spot; who: 'host' |
   const flow = useSharedValue(0);
   const dir = useSharedValue(1);
   useEffect(() => {
-    flow.set(withRepeat(withTiming(1, { duration: 900, easing: Easing.linear }), -1, false));
+    return startAmbient(
+      flow,
+      withRepeat(withTiming(1, { duration: 900, easing: Easing.linear }), -1, false),
+    );
   }, [flow]);
   useEffect(() => {
     dir.set(who === 'guest' ? -1 : 1);
@@ -243,11 +248,19 @@ export function Guest({
   const rot = useSharedValue(0);
 
   useEffect(() => {
-    bob.set(
+    startAmbient(
+      bob,
       withRepeat(withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.sin) }), -1, true),
     );
-    hem.set(withRepeat(withTiming(1, { duration: 420, easing: Easing.linear }), -1, true));
-    clk.set(withRepeat(withTiming(1, { duration: 6000, easing: Easing.linear }), -1, false));
+    startAmbient(
+      hem,
+      withRepeat(withTiming(1, { duration: 420, easing: Easing.linear }), -1, true),
+    );
+    startAmbient(
+      clk,
+      withRepeat(withTiming(1, { duration: 6000, easing: Easing.linear }), -1, false),
+    );
+    return () => [bob, hem, clk].forEach(cancelAnimation);
   }, [bob, hem, clk]);
 
   useEffect(() => {

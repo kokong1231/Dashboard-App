@@ -21,6 +21,7 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg';
 import { COLORS, FONTS } from '@/theme';
+import { startAmbient } from '@/utils/ambient';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
@@ -276,15 +277,13 @@ function PulseLayer({ geom, width, active }: { geom: Geom; width: number; active
     if (!running) return;
     sweep.value = 0;
     beep.value = 0;
-    sweep.value = withRepeat(
-      withTiming(1, { duration: SWEEP_MS, easing: Easing.linear }),
-      -1,
-      false,
+    startAmbient(
+      sweep,
+      withRepeat(withTiming(1, { duration: SWEEP_MS, easing: Easing.linear }), -1, false),
     );
-    beep.value = withRepeat(
-      withTiming(1, { duration: BEEP_MS, easing: Easing.out(Easing.quad) }),
-      -1,
-      false,
+    startAmbient(
+      beep,
+      withRepeat(withTiming(1, { duration: BEEP_MS, easing: Easing.out(Easing.quad) }), -1, false),
     );
     return () => {
       cancelAnimation(sweep);

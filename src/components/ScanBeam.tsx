@@ -11,6 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { COLORS } from '@/theme';
+import { startAmbient } from '@/utils/ambient';
 
 const SWEEP_MS = 5200;
 const REST_MS = 6800;
@@ -25,13 +26,16 @@ function ScanBeam() {
   const p = useSharedValue(0);
 
   useEffect(() => {
-    p.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: SWEEP_MS, easing: Easing.linear }),
-        withDelay(REST_MS, withTiming(0, { duration: 0 })),
+    startAmbient(
+      p,
+      withRepeat(
+        withSequence(
+          withTiming(1, { duration: SWEEP_MS, easing: Easing.linear }),
+          withDelay(REST_MS, withTiming(0, { duration: 0 })),
+        ),
+        -1,
+        false,
       ),
-      -1,
-      false,
     );
     return () => cancelAnimation(p);
   }, [p]);

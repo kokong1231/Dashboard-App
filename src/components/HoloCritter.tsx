@@ -26,6 +26,7 @@ import {
 import { DiagLevel, DiagLine, runDiagnostics, summarize } from '@/utils/diagnostics';
 import { LIVE_LINK_SECTION, useCrossLinkStore } from '@/store/useCrossLinkStore';
 import { usePrankStore } from '@/store/usePrankStore';
+import { startAmbient } from '@/utils/ambient';
 
 // ── 도트 스프라이트 ───────────────────────────────────────────────────────────
 // 후드를 푹 눌러쓴 동그란 머리. 몸 없이 머리만 홀로그램으로 투사된다. 16×16 픽셀, 한 픽셀 = P dp.
@@ -144,6 +145,14 @@ function Pixels({ pts }: { pts: Px[] }) {
       ))}
     </>
   );
+}
+
+/**
+ * 몸짓이 제자리로 돌아오는 스프링. 기본 정지 임계값(6e-9)으로는 눈에 안 보이는 떨림을
+ * 10초 가까이 계산하므로, 진폭이 1% 아래로 줄면 끝낸다.
+ */
+function settleSpring(sv: SharedValue<number>, to: number, damping: number) {
+  startAmbient(sv, withSpring(to, { damping, energyThreshold: 1e-4 }));
 }
 
 /** 결정적 난수 (0~1) */
@@ -1043,12 +1052,23 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
 
   // 둥실거림·끈 살랑임·홀로그램 클럭은 항상 UI 스레드에서 반복
   useEffect(() => {
-    bob.set(
+    startAmbient(
+      bob,
       withRepeat(withTiming(1, { duration: 1300, easing: Easing.inOut(Easing.sin) }), -1, true),
     );
-    tips.set(withRepeat(withTiming(1, { duration: 520, easing: Easing.linear }), -1, true));
-    flow.set(withRepeat(withTiming(1, { duration: 900, easing: Easing.linear }), -1, false));
-    clk.set(withRepeat(withTiming(1, { duration: 6000, easing: Easing.linear }), -1, false));
+    startAmbient(
+      tips,
+      withRepeat(withTiming(1, { duration: 520, easing: Easing.linear }), -1, true),
+    );
+    startAmbient(
+      flow,
+      withRepeat(withTiming(1, { duration: 900, easing: Easing.linear }), -1, false),
+    );
+    startAmbient(
+      clk,
+      withRepeat(withTiming(1, { duration: 6000, easing: Easing.linear }), -1, false),
+    );
+    return () => [bob, tips, flow, clk].forEach(cancelAnimation);
   }, [bob, tips, flow, clk]);
 
   useEffect(() => {
@@ -1149,11 +1169,12 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     const moveTo = (tx: number, ty: number, dur: number, after: () => void) => {
       face.set(tx < pos.x ? -1 : 1);
       lean.set(withTiming(tx < pos.x ? -8 : 8, { duration: 250 }));
-      x.set(withTiming(tx, { duration: dur, easing: Easing.inOut(Easing.quad) }));
-      y.set(withTiming(ty, { duration: dur, easing: Easing.inOut(Easing.cubic) }));
+      // 천천히 걷는 동작이라 장식 루프와 같은 프레임에 묶는다 (비행·순간이동은 전체 주사율)
+      startAmbient(x, withTiming(tx, { duration: dur, easing: Easing.inOut(Easing.quad) }));
+      startAmbient(y, withTiming(ty, { duration: dur, easing: Easing.inOut(Easing.cubic) }));
       later(() => {
         pos = { x: tx, y: ty };
-        lean.set(withSpring(0, { damping: 8 }));
+        settleSpring(lean, 0, 8);
         after();
       }, dur);
     };
@@ -1216,7 +1237,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         later(() => {
           onCurve.set(0);
           pos = { x: tx, y: ty };
-          lean.set(withSpring(0, { damping: 8 }));
+          settleSpring(lean, 0, 8);
           setTrail(null);
           after();
         }, dur + 30);
@@ -1240,9 +1261,9 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       cancelAnimation(x);
       cancelAnimation(y);
       cancelAnimation(rot);
-      rot.set(withSpring(0, { damping: 10 }));
-      sink.set(withSpring(0, { damping: 10 }));
-      lean.set(withSpring(0, { damping: 8 }));
+      settleSpring(rot, 0, 10);
+      settleSpring(sink, 0, 10);
+      settleSpring(lean, 0, 8);
       pos = { x: x.get(), y: y.get() };
     };
 
@@ -1281,7 +1302,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       const dur = Math.round(3500 + level * 3000);
       const started = Date.now();
       setMode('fix');
-      sink.set(withSpring(1, { damping: 14 }));
+      settleSpring(sink, 1, 14);
       setBubble(pick(FIX_START));
       repairSection(section, dur);
       stopTicker();
@@ -1291,7 +1312,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       }, 300);
       later(() => {
         stopTicker();
-        sink.set(withSpring(0, { damping: 10 }));
+        settleSpring(sink, 0, 10);
         setBubble('PATCHED ✓');
         later(() => settle([800, 1600]), 1400);
       }, dur);
@@ -1344,10 +1365,10 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         );
       } else if (r < 0.75) {
         setMode('rest');
-        sink.set(withSpring(1, { damping: 14 }));
+        settleSpring(sink, 1, 14);
         setBubble(Math.random() < 0.5 ? pick(SLEEPY) : null);
         later(() => {
-          sink.set(withSpring(0, { damping: 10 }));
+          settleSpring(sink, 0, 10);
           settle();
         }, rand(3500, 8000));
       } else {
@@ -1488,7 +1509,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
           setBubble(plan?.prankLines[1] ?? 'ㅋㅋ');
           later(() => {
             cancelAnimation(rot);
-            rot.set(withSpring(0, { damping: 10 }));
+            settleSpring(rot, 0, 10);
             settle([1200, 2000]);
           }, 2200);
         }, 4200);
@@ -1527,7 +1548,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         if (!ms) return settle();
         const started = Date.now();
         setMode('fix');
-        sink.set(withSpring(1, { damping: 14 }));
+        settleSpring(sink, 1, 14);
         setBubble(plan.victimLines[0] ?? '?!');
         let n = 0;
         stopTicker();
@@ -1540,7 +1561,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         later(() => {
           stopTicker();
           prank().fixDone();
-          sink.set(withSpring(0, { damping: 10 }));
+          settleSpring(sink, 0, 10);
           setBubble(pick(DONE_TALK));
           later(() => settle([800, 1600]), 1800);
         }, ms);
@@ -1626,8 +1647,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       held = false;
       stopTicker();
       cancelAnimation(rot);
-      rot.set(withSpring(0, { damping: 10 }));
-      lean.set(withSpring(0, { damping: 8 }));
+      settleSpring(rot, 0, 10);
+      settleSpring(lean, 0, 8);
       pos = { x: x.get(), y: y.get() };
       const o = originRef.current;
       const cx = pos.x + SPRITE_W / 2 + (o?.x ?? 0);

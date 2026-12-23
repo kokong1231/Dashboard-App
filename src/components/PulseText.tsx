@@ -7,6 +7,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { startAmbient } from '@/utils/ambient';
 
 interface PulseTextProps {
   children: string;
@@ -22,15 +23,15 @@ export default function PulseText({ children, style, duration = 600 }: PulseText
   const opacity = useSharedValue(1);
 
   useEffect(() => {
-    opacity.value = withRepeat(
-      withSequence(
-        withTiming(0.15, { duration }),
-        withTiming(1, { duration }),
+    return startAmbient(
+      opacity,
+      withRepeat(
+        withSequence(withTiming(0.15, { duration }), withTiming(1, { duration })),
+        -1,
+        false,
       ),
-      -1,
-      false,
     );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const animStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));

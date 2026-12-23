@@ -10,6 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '@/theme';
+import { startAmbient } from '@/utils/ambient';
 
 /**
  * 디지털 레인.
@@ -154,10 +155,9 @@ const MatrixBackground = memo(
     useEffect(() => {
       if (!appActive) return;
       clock.value = 0;
-      clock.value = withRepeat(
-        withTiming(1, { duration: CLOCK_MS, easing: Easing.linear }),
-        -1,
-        false,
+      startAmbient(
+        clock,
+        withRepeat(withTiming(1, { duration: CLOCK_MS, easing: Easing.linear }), -1, false),
       );
       return () => cancelAnimation(clock);
     }, [appActive, clock]);
