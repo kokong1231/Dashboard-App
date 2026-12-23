@@ -10,3 +10,5 @@ export const broomSection = makeMutable(-1);
 export const broomX = makeMutable(-9999);
 /** 쓸어 가는 방향 (1 오른쪽, -1 왼쪽) */
 export const broomDir = makeMutable(1);
+/** 쓸리는 방식 (0 = 빗자루에 쓸려 날아감, 1 = 굴리는 눈덩이에 뭉쳐 들어감) */
+export const broomMode = makeMutable(0);

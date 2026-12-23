@@ -16,15 +16,23 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '@/theme';
-import {
-  cleanSection,
-  dustLevel,
-  markVisited,
-  SectionRect,
-  sectionRects,
-} from '@/utils/sectionRects';
+import { cleanSection, dustLevel, SectionRect, sectionRects } from '@/utils/sectionRects';
 import { LIVE_LINK_SECTION, useCrossLinkStore } from '@/store/useCrossLinkStore';
-import { broomDir, broomSection, broomX } from '@/utils/broom';
+import { broomDir, broomMode, broomSection, broomX } from '@/utils/broom';
+import { FallKind } from '@/utils/season';
+import { getFallKind, useFallKind } from '@/hooks/useFallKind';
+import {
+  Book,
+  Campfire,
+  Sculpt,
+  SculptSpec,
+  SnowBall,
+  SnowThrow,
+  Splash,
+  SweetPotato,
+  Umbrella,
+  UMBRELLA_RISE,
+} from './SeasonProps';
 import { usePrankStore } from '@/store/usePrankStore';
 
 // ── 도트 스프라이트 ───────────────────────────────────────────────────────────
@@ -67,6 +75,13 @@ const EYES_CLOSED: Eye = [
   [5, 8],
   [10, 8],
   [11, 8],
+];
+// 책을 내려다보는 눈
+const EYES_DOWN: Eye = [
+  [5, 8],
+  [5, 9],
+  [10, 8],
+  [10, 9],
 ];
 const EYES_X: Eye = [
   [4, 7],
@@ -250,7 +265,14 @@ const GRAWLIX = ['#@!$', '&%#!', '@#$%?!', '!!@#', '$#*!', '?!#@', '♪~', '…?
 const TRAVEL_TALK = ['~♪', '@#~!', '$%~♪', '!@~'];
 const SLEEPY = ['zZ', '…', '♡'];
 
-type Mode = 'idle' | 'move' | 'rest' | 'talk' | 'down' | 'clean' | 'held';
+type Mode = 'idle' | 'move' | 'rest' | 'talk' | 'down' | 'clean' | 'held' | 'play';
+/** 계절 놀이 중에 들고 있는 소품 */
+type Prop = 'book' | 'fire' | 'potato' | 'snowball' | null;
+interface PlayFx {
+  key: number;
+  type: 'splash' | 'throw';
+  dir: number;
+}
 
 const GRAB_TALK = ['!!@#', '@#$!', '?!?!', '&%!!'];
 const DROP_TALK = ['?@#', '♪', '#!?', '…?'];
@@ -263,13 +285,24 @@ const THRUST: Record<Mode, number> = {
   down: 0,
   clean: 0.5,
   held: 1.35,
+  play: 0.5,
 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 const CLEAN_TALK = ['#$%!', '@#*~', '!%&@', '*@#$!'];
-/** 이 이상 쌓여 있으면 도착하자마자 청소한다 */
-const DUSTY = 0.15;
-/** 청소할 땐 바닥 가까이 내려와 빗자루가 꽃잎 더미에 닿게 한다 */
+/** 이 이상 쌓여 있으면 도착하자마자 치우거나 갖고 논다 */
+const DUSTY = 0.3;
+/** 눈사람·눈토끼를 빚으려면 이만큼은 쌓여 있어야 한다 */
+const SCULPT_SNOW = 0.32;
+/** 눈덩이를 굴리는 속도 (px/s) */
+const ROLL_SPEED = 95;
+/** 눈 조각이 녹아 사라지기까지 */
+const SCULPT_LIFE_MS = 5 * 60_000;
+const READ_TALK = ['…', '📖', '오…!', 'ㅎㅎ', '흠흠', '…♪', '헉!?'];
+const ROAST_TALK = ['타닥타닥…', '언제 익지~', '솔솔~♨', '거의 다 됐다!'];
+const SPLASH_TALK = ['첨벙!', '찰박!', '첨벙첨벙♪', '히히~'];
+const THROW_TALK = ['에잇!', '받아라~', '얍!'];
+/** 청소할 땐 바닥 가까이 내려와 빗자루가 쌓인 더미에 닿게 한다 */
 const CLEAN_DIP = 10;
 /** 빗자루 끝이 몸 중심에서 앞으로 나와 있는 거리 */
 const BROOM_REACH_X = SPRITE_W / 2 + 8;
@@ -336,12 +369,27 @@ const BroomPixels = memo(function BroomPixels() {
   );
 });
 
-const PUFF_COLORS = ['#FFB7C5', '#FFFFFF', '#FFD1DC', '#FF99BB', '#FBE3EA'];
+/** 쓸려 나가는 부스러기 색 — 지금 쌓이는 것에 맞춘다 */
+const PUFF_COLORS: Record<FallKind, string[]> = {
+  petal: ['#FFB7C5', '#FFFFFF', '#FFD1DC', '#FF99BB', '#FBE3EA'],
+  snow: ['#FFFFFF', '#EEF6FF', '#DCEBFF', '#FFFFFF', '#EEF6FF'],
+  rain: ['#9CCBFF', '#CFE6FF', '#6FAEF0', '#9CCBFF', '#CFE6FF'],
+  leaf: ['#E0822B', '#E8B23C', '#C8452C', '#B5651D', '#F0C75E'],
+  green: ['#7CC96B', '#A5DB7A', '#58B368', '#8FD694', '#3F9E5A'],
+};
 
-/** 솔 끝에서 앞으로 튀어 나가는 꽃잎 부스러기 */
-function SweepPuff({ index, flow }: { index: number; flow: SharedValue<number> }) {
+/** 솔 끝에서 앞으로 튀어 나가는 부스러기 */
+function SweepPuff({
+  index,
+  flow,
+  color,
+}: {
+  index: number;
+  flow: SharedValue<number>;
+  color: string;
+}) {
   const style = useAnimatedStyle(() => {
-    const ph = (flow.value * 1.3 + index / PUFF_COLORS.length) % 1;
+    const ph = (flow.value * 1.3 + index / 5) % 1;
     return {
       opacity: (1 - ph) * 0.95,
       transform: [
@@ -352,15 +400,20 @@ function SweepPuff({ index, flow }: { index: number; flow: SharedValue<number> }
     };
   });
   return (
-    <Animated.View
-      style={[styles.puff, { backgroundColor: PUFF_COLORS[index] }, style]}
-      pointerEvents="none"
-    />
+    <Animated.View style={[styles.puff, { backgroundColor: color }, style]} pointerEvents="none" />
   );
 }
 
 /** 청소 중에만 나타나는 빗자루 + 부스러기 (몸이 바라보는 쪽으로 뒤집힌다) */
-function Broom({ face, flow }: { face: SharedValue<number>; flow: SharedValue<number> }) {
+function Broom({
+  face,
+  flow,
+  kind,
+}: {
+  face: SharedValue<number>;
+  flow: SharedValue<number>;
+  kind: FallKind;
+}) {
   const swish = useSharedValue(0);
   useEffect(() => {
     swish.set(
@@ -383,8 +436,8 @@ function Broom({ face, flow }: { face: SharedValue<number>; flow: SharedValue<nu
         <BroomPixels />
       </Animated.View>
       <View style={styles.puffs}>
-        {PUFF_COLORS.map((_, i) => (
-          <SweepPuff key={i} index={i} flow={flow} />
+        {PUFF_COLORS[kind].map((c, i) => (
+          <SweepPuff key={i} index={i} flow={flow} color={c} />
         ))}
       </View>
     </Animated.View>
@@ -451,6 +504,8 @@ function groundOf(r: SectionRect, o: Origin) {
 /**
  * 대시보드 전체에 하나만 있는 도트 몽글이.
  * 섹션 하단을 둥실둥실 떠다니다 쉬거나 #@!$ 투덜대고, 가끔 다른 섹션으로 날아간다.
+ * 눈·비·꽃잎·낙엽이 쌓인 섹션에 가면 쓸어서 치우거나, 계절에 맞게 그걸 갖고 논다
+ * (눈사람·눈싸움 / 우산 쓰고 물웅덩이 첨벙 / 낙엽 속 독서·군고구마).
  * 누르면 "띵!" 하고 뒤집혀 떨어졌다가 투덜대며 일어난다.
  */
 function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
@@ -459,6 +514,10 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<Mode>('idle');
   const [bubble, setBubble] = useState<string | null>(null);
+  const [prop, setProp] = useState<Prop>(null);
+  const [fx, setFx] = useState<PlayFx | null>(null);
+  const [sculpts, setSculpts] = useState<SculptSpec[]>([]);
+  const kind = useFallKind();
   const hiddenRef = useRef(hidden);
   useEffect(() => {
     hiddenRef.current = hidden;
@@ -487,8 +546,10 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   // 오버레이의 window x — 빗자루 끝 위치를 화면 좌표로 바꿀 때 쓴다
   const ox = useSharedValue(0);
   const sweeping = useSharedValue(0);
+  // 굴리는 눈덩이 크기 (0..1)
+  const ball = useSharedValue(0.35);
 
-  // 청소하는 동안 빗자루 끝 위치를 꽃잎 더미에 흘려 보낸다
+  // 청소하는 동안 빗자루 끝 위치를 쌓인 더미에 흘려 보낸다
   useAnimatedReaction(
     () => (sweeping.value ? x.value + ox.value + SPRITE_W / 2 + face.value * BROOM_REACH_X : null),
     v => {
@@ -639,6 +700,9 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     const settle = (ms: [number, number] = [500, 1500]) => {
       busy = null;
       endBroom();
+      broomMode.set(0);
+      setProp(null);
+      setFx(null);
       setBubble(null);
       setMode('idle');
       // 밀린 일이 있으면 바로 이어서
@@ -647,7 +711,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       later(next, rand(ms[0], ms[1]));
     };
 
-    // 바닥에 바짝 붙어 좌우로 오가며 쓸기 — 빗자루가 지나간 자리의 꽃잎이 쓸려 날아간다
+    // 바닥에 바짝 붙어 좌우로 오가며 쓸기 — 빗자루가 지나간 자리의 더미가 쓸려 날아간다
     const sweepPass = (g: { minX: number; maxX: number }) =>
       Math.max(700, ((g.maxX - g.minX) / SWEEP_SPEED) * 1000);
     const sweep = (passes: number, after: () => void) => {
@@ -675,6 +739,9 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       // 먼저 가까운 쪽 끝으로 가서, 반대쪽 끝까지 두 번 왕복하듯 쓴다
       const passes = 3;
       const estimate = 450 + passes * sweepPass(g) + 300;
+      broomMode.set(0);
+      setProp(null);
+      setFx(null);
       setMode('clean');
       setBubble(pick(CLEAN_TALK));
       cleanSection(id, estimate);
@@ -695,6 +762,266 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       });
     };
 
+    // ── 계절 놀이 ───────────────────────────────────────────────────────────
+    // 쌓인 걸 그냥 치우기만 하지 않고, 가끔은 그걸 갖고 논다.
+    // 놀이도 청소처럼 끝까지 한다 (그 사이 들어온 일은 줄 선다).
+    const stopWiggle = () => {
+      cancelAnimation(rot);
+      rot.set(withSpring(0, { damping: 10 }));
+    };
+    const wiggle = (deg: number, ms: number) =>
+      rot.set(
+        withRepeat(
+          withSequence(withTiming(-deg, { duration: ms }), withTiming(deg, { duration: ms })),
+          -1,
+          true,
+        ),
+      );
+    const meltSculpt = (id: number) => setSculpts(list => list.filter(v => v.section !== id));
+
+    // 눈: 눈덩이를 굴려 몸통·머리를 만들고 눈사람(또는 눈토끼)을 세운다
+    const sculpt = () => {
+      const g = groundFor(section);
+      if (!g || section == null) return settle();
+      const range = g.maxX - g.minX;
+      if (range < 150) return clean();
+      busy = 'clean';
+      const id = section;
+      const type: SculptSpec['type'] = Math.random() < 0.65 ? 'snowman' : 'bunny';
+      const key = Date.now();
+      const gy = g.y + CLEAN_DIP;
+      // 몸통을 내려놓을 자리(cx) — 왼쪽 끝에서 굴려 와 놓고, 오른쪽 끝에서 굴려 와 머리를 얹는다
+      const p1 = g.minX + range * 0.45;
+      const cx = p1 + SPRITE_W + 8;
+      const p2 = cx + 8;
+      const d1 = Math.max(1400, ((p1 - g.minX) / ROLL_SPEED) * 1000);
+      const d2 = Math.max(1400, ((g.maxX - p2) / ROLL_SPEED) * 1000);
+      const setStage = (stage: number) =>
+        setSculpts(list => [
+          ...list.filter(v => v.key !== key),
+          { key, section: id, type, x: cx, y: gy + SPRITE_H + 6, stage },
+        ]);
+      const roll = (to: number, dur: number, grow: number, after: () => void) => {
+        ball.set(0.3);
+        ball.set(withTiming(grow, { duration: dur, easing: Easing.out(Easing.quad) }));
+        setProp('snowball');
+        broomSection.set(id);
+        sweeping.set(1);
+        wiggle(5, 180);
+        moveTo(to, gy, dur, () => {
+          sweeping.set(0);
+          stopWiggle();
+          setProp(null);
+          after();
+        });
+      };
+
+      setMode('play');
+      setBubble(type === 'snowman' ? '눈사람 만들자!' : '눈토끼 만들자!');
+      broomMode.set(1);
+      cleanSection(id, 500 + d1 + 700 + 600 + d2 + 300);
+      moveTo(g.minX, gy, 500, () => {
+        setBubble('영차~');
+        roll(p1, d1, 1, () => {
+          setStage(1);
+          setBubble('하나!');
+          later(() => {
+            setBubble(null);
+            moveTo(g.maxX, gy, 600, () => {
+              setBubble('영차영차~');
+              roll(p2, d2, 0.72, () => {
+                endBroom();
+                setStage(2);
+                setBubble('둘!');
+                later(() => {
+                  setStage(3);
+                  setBubble(type === 'snowman' ? '⛄ 완성!' : '🐇 완성!');
+                  // 신나서 폴짝폴짝
+                  y.set(
+                    withRepeat(
+                      withSequence(
+                        withTiming(gy - 16, { duration: 170, easing: Easing.out(Easing.quad) }),
+                        withTiming(gy, { duration: 190, easing: Easing.in(Easing.quad) }),
+                      ),
+                      3,
+                    ),
+                  );
+                  // 얼마 뒤 스르르 녹는다
+                  setTimeout(
+                    () => setSculpts(list => list.filter(v => v.key !== key)),
+                    SCULPT_LIFE_MS,
+                  );
+                  later(() => {
+                    y.set(withSpring(g.y, { damping: 12 }));
+                    pos = { x: pos.x, y: g.y };
+                    settle([900, 1800]);
+                  }, 2400);
+                }, 800);
+              });
+            });
+          }, 700);
+        });
+      });
+    };
+
+    // 눈: 뭉친 눈을 양쪽으로 던지며 논 다음 치운다
+    const snowFight = () => {
+      const g = groundFor(section);
+      if (!g) return settle();
+      busy = 'clean';
+      setMode('play');
+      setBubble('눈싸움이다~!');
+      let n = 0;
+      const toss = () => {
+        if (n >= 3) return later(clean, 700);
+        const dir = n % 2 === 0 ? 1 : -1;
+        face.set(dir);
+        setBubble(THROW_TALK[n]);
+        setFx({ key: Date.now(), type: 'throw', dir });
+        y.set(
+          withSequence(withTiming(g.y - 12, { duration: 140 }), withTiming(g.y, { duration: 200 })),
+        );
+        n += 1;
+        later(toss, 1150);
+      };
+      later(toss, 900);
+    };
+
+    // 비: 우산을 쓴 채 물웅덩이에서 첨벙첨벙 뛰고 나서 물을 쓸어 낸다
+    const splash = () => {
+      const g = groundFor(section);
+      if (!g) return settle();
+      busy = 'clean';
+      setMode('play');
+      setBubble('물웅덩이다~♪');
+      let n = 0;
+      const jump = () => {
+        if (n >= 5) return later(clean, 700);
+        n += 1;
+        y.set(
+          withSequence(
+            withTiming(g.y - 20, { duration: 210, easing: Easing.out(Easing.quad) }),
+            withTiming(g.y + 9, { duration: 180, easing: Easing.in(Easing.quad) }),
+            withTiming(g.y, { duration: 130 }),
+          ),
+        );
+        // 내려앉는 순간 물보라
+        later(() => {
+          setFx({ key: Date.now(), type: 'splash', dir: 1 });
+          setBubble(pick(SPLASH_TALK));
+          later(jump, 480);
+        }, 390);
+      };
+      later(jump, 900);
+    };
+
+    // 낙엽: 낙엽 위에 앉아 책을 읽다가, 다 읽으면 쓸어 낸다
+    const readBook = () => {
+      if (!groundFor(section)) return settle();
+      busy = 'clean';
+      setMode('play');
+      setProp('book');
+      setBubble('책 읽을까~');
+      sink.set(withSpring(1, { damping: 14 }));
+      const pages = 4 + Math.floor(Math.random() * 3);
+      let n = 0;
+      const turn = () => {
+        if (n >= pages) {
+          setProp(null);
+          sink.set(withSpring(0, { damping: 10 }));
+          setBubble('재밌었다♪');
+          return later(clean, 1300);
+        }
+        n += 1;
+        setBubble(pick(READ_TALK));
+        later(turn, 2200);
+      };
+      later(turn, 1600);
+    };
+
+    // 낙엽: 낙엽을 긁어모아 모닥불을 피우고 군고구마를 구워 먹는다
+    const roast = () => {
+      const g = groundFor(section);
+      if (!g || section == null) return settle();
+      busy = 'clean';
+      const id = section;
+      const eat = () => {
+        setProp('potato');
+        setBubble('앗뜨!');
+        wiggle(8, 90);
+        later(() => {
+          stopWiggle();
+          setBubble('냠냠♪');
+          later(() => {
+            setBubble('호호~ 맛있다♡');
+            later(() => {
+              sink.set(withSpring(0, { damping: 10 }));
+              settle([900, 1700]);
+            }, 1900);
+          }, 1900);
+        }, 1100);
+      };
+      broomMode.set(0);
+      setMode('clean');
+      setBubble('낙엽 모으자~');
+      cleanSection(id, 450 + 2 * sweepPass(g) + 300);
+      broomSection.set(id);
+      sweeping.set(1);
+      const startX = pos.x < (g.minX + g.maxX) / 2 ? g.minX : g.maxX;
+      moveTo(startX, g.y + CLEAN_DIP, 450, () => {
+        sweep(2, () => {
+          endBroom();
+          stopWiggle();
+          // 모닥불 자리(몸 오른쪽)가 섹션 안에 들어오게
+          const spot = clamp((g.minX + g.maxX) / 2 - 20, g.minX, Math.max(g.minX, g.maxX - 30));
+          setMode('move');
+          setBubble(null);
+          moveTo(spot, g.y, 650, () => {
+            face.set(1);
+            setMode('play');
+            setProp('fire');
+            sink.set(withSpring(1, { damping: 14 }));
+            setBubble('군고구마 굽자🍠');
+            let n = 0;
+            const wait = () => {
+              if (n >= ROAST_TALK.length) return eat();
+              setBubble(ROAST_TALK[n]);
+              n += 1;
+              later(wait, 1900);
+            };
+            later(wait, 1800);
+          });
+        });
+      });
+    };
+
+    /** 쌓인 걸 보면: 그냥 치우거나, 계절에 맞게 갖고 논다 */
+    const tend = () => {
+      if (section == null) return settle();
+      meltSculpt(section);
+      const lv = dustLevel(section);
+      const r = Math.random();
+      switch (getFallKind()) {
+        case 'snow':
+          if (lv >= SCULPT_SNOW && r < 0.5) return sculpt();
+          if (r < 0.7) return snowFight();
+          break;
+        case 'rain':
+          if (r < 0.6) return splash();
+          break;
+        case 'leaf':
+          if (r < 0.3) return readBook();
+          if (r < 0.65) return roast();
+          break;
+        case 'green':
+          if (r < 0.35) return readBook();
+          break;
+        default:
+          break;
+      }
+      clean();
+    };
+
     const next = () => {
       if (down || held || busy) return;
       const list = sections();
@@ -709,16 +1036,13 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
         x.set(pos.x);
         y.set(pos.y);
       }
-      if (section != null) {
-        if (dustLevel(section) >= DUSTY) return clean();
-        markVisited(section);
-      }
+      if (section != null && dustLevel(section) >= DUSTY) return tend();
       const r = Math.random();
 
-      // 오래 비워 둔(꽃잎이 쌓인) 섹션이 있으면 그쪽으로 더 자주 날아간다
+      // 많이 쌓인 섹션이 있으면 그쪽으로 더 자주 날아간다
       const others = list.filter(([k]) => k !== section);
       const dusty = others.filter(([k]) => dustLevel(k) >= DUSTY);
-      if (others.length > 0 && (r < 0.2 || (dusty.length > 0 && r < 0.35))) {
+      if (others.length > 0 && (r < 0.2 || (dusty.length > 0 && r < 0.45))) {
         // 다른 섹션으로 날아가기
         const [id] = dusty.length > 0 && Math.random() < 0.7 ? pick(dusty) : pick(others);
         const tg = groundFor(id)!;
@@ -728,7 +1052,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
         setMode('move');
         setBubble(Math.random() < 0.6 ? pick(TRAVEL_TALK) : null);
         travelTo(tx, tg.y, Math.min(5000, Math.max(1500, (dist / 150) * 1000)), () =>
-          dustLevel(id) >= DUSTY ? clean() : settle(),
+          dustLevel(id) >= DUSTY ? tend() : settle(),
         );
       } else if (r < 0.55) {
         // 지금 섹션 하단을 둥실둥실 이동
@@ -820,10 +1144,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
         }
       }
       if (st.phase === 'leave' && prev.phase !== 'leave') setBubble('또 와~ ♡');
-      if (st.phase === 'idle') {
-        markVisited(LIVE_LINK_SECTION);
-        settle([900, 1600]);
-      }
+      if (st.phase === 'idle') settle([900, 1600]);
     });
 
     // ── 장난 원정: 화면 오른쪽(ohs 대시보드 쪽)으로 날아갔다가 돌아온다 ────────
@@ -1084,7 +1405,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       later(() => {
         pos = { x: tx, y: g.y };
         if (queue.length) return settle();
-        if (dustLevel(target) >= DUSTY) return clean();
+        if (dustLevel(target) >= DUSTY) return tend();
         setBubble(pick(DROP_TALK));
         later(() => settle([600, 1400]), 1200);
       }, dur);
@@ -1114,10 +1435,11 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       if (timer) clearTimeout(timer);
       stopTickers();
       endBroom();
+      broomMode.set(0);
       unsubCross();
       unsubPrank();
     };
-  }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve, sweeping]);
+  }, [ready, x, y, rot, lean, sink, face, curve, tp, onCurve, sweeping, ball]);
 
   // 살짝 탭 → 띵!, 끌면 → 잡아서 옮기기
   // eslint-disable-next-line react-hooks/refs
@@ -1195,7 +1517,16 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     transform: [{ translateX: -lean.value * 0.4 }, { scaleX: 0.5 + thrust.value * 0.3 }],
   }));
 
-  const eyes = mode === 'down' ? EYES_X : mode === 'rest' ? EYES_CLOSED : EYES_OPEN;
+  const eyes =
+    mode === 'down'
+      ? EYES_X
+      : mode === 'rest'
+      ? EYES_CLOSED
+      : prop === 'book'
+      ? EYES_DOWN
+      : EYES_OPEN;
+  // 비 오는 날엔 늘 우산을 쓴다 (띵! 하고 뒤집혔을 땐 놓친다)
+  const umbrella = kind === 'rain' && mode !== 'down';
 
   return (
     <View
@@ -1215,6 +1546,9 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
           ))}
         </View>
       )}
+      {/* 쌓인 눈으로 빚어 둔 눈사람·눈토끼 */}
+      {/* 눈이 그치면(비·계절 변화) 눈 조각도 녹아 사라진다 */}
+      {ready && !hidden && kind === 'snow' && sculpts.map(sc => <Sculpt key={sc.key} spec={sc} />)}
       {ready && !hidden && (
         <Animated.View style={[styles.mover, moverStyle]} pointerEvents="box-none">
           <View style={styles.hover} pointerEvents="none">
@@ -1230,7 +1564,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
               key={bubble}
               entering={bubbleIn}
               exiting={FadeOut.duration(150)}
-              style={styles.bubbleSlot}
+              style={[styles.bubbleSlot, umbrella && styles.bubbleSlotHigh]}
               pointerEvents="none"
             >
               <View style={[styles.bubble, mode === 'down' && styles.bubbleDing]}>
@@ -1252,7 +1586,8 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
           )}
 
           <View {...pan.panHandlers} hitSlop={12}>
-            <Animated.View style={[styles.sprite, floatStyle]} renderToHardwareTextureAndroid>
+            <Animated.View style={[styles.sprite, floatStyle]}>
+              {umbrella && <Umbrella />}
               <Animated.View style={[StyleSheet.absoluteFill, flipStyle]}>
                 <SpriteBody />
                 <Eyes pts={eyes} />
@@ -1263,11 +1598,21 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
                   <PixelRow row={HEM_B} y={HEM_Y} />
                 </Animated.View>
               </Animated.View>
+              {prop === 'book' && <Book />}
+              {prop === 'potato' && <SweetPotato />}
             </Animated.View>
           </View>
 
           {/* 빗자루는 몸 앞에 그려야 가려지지 않는다 */}
-          {mode === 'clean' && <Broom face={face} flow={flow} />}
+          {mode === 'clean' && <Broom face={face} flow={flow} kind={kind} />}
+          {prop === 'snowball' && (
+            <SnowBall face={face} flow={flow} size={ball} boxW={SPRITE_W} boxH={SPRITE_H} />
+          )}
+          {(prop === 'fire' || prop === 'potato') && (
+            <Campfire flow={flow} small={prop === 'potato'} />
+          )}
+          {fx?.type === 'splash' && <Splash key={fx.key} />}
+          {fx?.type === 'throw' && <SnowThrow key={fx.key} dir={fx.dir} />}
         </Animated.View>
       )}
     </View>
@@ -1317,6 +1662,8 @@ const styles = StyleSheet.create({
     width: 160,
     alignItems: 'center',
   },
+  // 우산을 썼을 땐 말풍선을 우산 위로
+  bubbleSlotHigh: { bottom: SPRITE_H + 8 + UMBRELLA_RISE },
   bubble: {
     minWidth: 30,
     paddingHorizontal: 6,
