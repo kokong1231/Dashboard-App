@@ -329,7 +329,7 @@ export const DASH_SECTIONS: Record<Who, SectionInfo[]> = {
     {
       id: 4,
       name: '테크 브리프',
-      desc: '가운데 아래. 매시간 Claude 가 요약하는 기술 뉴스 브리핑',
+      desc: '가운데 아래. 3시간마다 Claude 가 요약하는 기술 뉴스 브리핑',
       rect: { x: 0.25, y: TOP + H * 0.5, w: 0.43, h: H * 0.5 },
     },
     {

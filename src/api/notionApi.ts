@@ -374,7 +374,7 @@ export async function fetchClaudeUsage(): Promise<ClaudeUsageSnapshot[]> {
   });
 }
 
-// ── Tech Brief (매시간 Claude 요약) ───────────────────────────────────────────
+// ── Tech Brief (3시간마다 Claude 요약) ───────────────────────────────────────────
 
 const TECH_BRIEF_DB_ID = '3ff0bc2a2f868146bfd0e02f2d8ca9ff';
 const CLAUDE_API_LOG_DB_ID = '3ff0bc2a2f868120a55cc968fc16badd';

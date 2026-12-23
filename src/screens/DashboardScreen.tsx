@@ -34,7 +34,7 @@ import PrankVisitor from '@/components/PrankVisitor';
 import PrankReport from '@/components/PrankReport';
 import { COLORS, SPACING } from '@/theme';
 import { useInterval } from '@/hooks/useInterval';
-import { useHourlyBrief } from '@/hooks/useHourlyBrief';
+import { useBriefSchedule } from '@/hooks/useBriefSchedule';
 
 // 탭 라벨 옆 재생 표시 — 날씨 탭을 보고 있어도 미디어가 재생 중인지 알 수 있다
 function MediaTabBadge() {
@@ -130,8 +130,8 @@ export default function DashboardScreen() {
     loadGit();
   }, 10000);
 
-  // Tech Brief: 앱이 포그라운드일 때만 매 정각 Claude 요약 생성
-  useHourlyBrief();
+  // Tech Brief: 앱이 포그라운드일 때만 3시간마다 Claude 요약 생성
+  useBriefSchedule();
 
   // Workflow runs: adaptive — 10s when in_progress, 30s otherwise
   useInterval(loadGitActions, actionsInterval);

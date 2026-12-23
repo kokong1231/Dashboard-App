@@ -213,7 +213,7 @@ export interface ClaudeServerStatus {
   notices: ClaudeServerNotice[];
 }
 
-// ── Tech Brief (Claude 매시간 요약) ───────────────────────────────────────────
+// ── Tech Brief (Claude 3시간마다 요약) ───────────────────────────────────────────
 export type TechBriefCategory = 'AI' | 'DEV' | 'IT' | 'SECURITY' | 'URGENT';
 export type TechBriefUrgency = 'low' | 'medium' | 'high' | 'critical';
 
@@ -240,7 +240,7 @@ export interface TechBriefItem {
 }
 
 export interface TechBrief {
-  /** 로컬 시각 기준 정각 슬롯, e.g. "2026-10-20 13:00" */
+  /** 로컬 시각 기준 3시간 슬롯, e.g. "2026-10-20 12:00" */
   slotKey: string;
   slotStart: string;
   headline: string;

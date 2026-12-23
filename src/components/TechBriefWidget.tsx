@@ -11,6 +11,8 @@ import Animated, {
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@/navigation/RootNavigator';
+import { startAmbient } from '@/utils/ambient';
+import { BRIEF_SLOT_HOURS, formatCountdown, nextBriefSlot } from '@/utils/formatters';
 import { useTechBriefStore } from '@/store/useTechBriefStore';
 import { TechBriefCategory, TechBriefItem, TechBriefMeta, TechBriefUrgency } from '@/types';
 import { useInterval } from '@/hooks/useInterval';
@@ -61,9 +63,8 @@ function shortSlot(slotKey: string): string {
   return slotKey.slice(5);
 }
 
-function minutesToNextHour(): number {
-  const now = new Date();
-  return 60 - now.getMinutes();
+function minutesToNextBrief(): number {
+  return Math.ceil((nextBriefSlot().getTime() - Date.now()) / 60_000);
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -103,7 +104,7 @@ function RotateProgress({ running, resetKey }: { running: boolean; resetKey: str
     cancelAnimation(progress);
     progress.value = 0;
     if (running) {
-      progress.value = withTiming(1, { duration: ROTATE_MS, easing: Easing.linear });
+      startAmbient(progress, withTiming(1, { duration: ROTATE_MS, easing: Easing.linear }));
     }
     return () => cancelAnimation(progress);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -291,9 +292,9 @@ export default function TechBriefWidget() {
   // 사용자 조작(탭 선택·스크롤) 시 순환 타이머를 처음부터 다시
   const [touchNonce, setTouchNonce] = useState(0);
   const rotateEnabled = useTechBriefStore(s => s.rotateEnabled);
-  const [nextMin, setNextMin] = useState(minutesToNextHour);
+  const [nextMin, setNextMin] = useState(minutesToNextBrief);
 
-  useInterval(() => setNextMin(minutesToNextHour()), 30 * 1000);
+  useInterval(() => setNextMin(minutesToNextBrief()), 30 * 1000);
 
   const busy = phase !== 'idle';
   const count = current?.items.length ?? 0;
@@ -344,7 +345,9 @@ export default function TechBriefWidget() {
         <Text style={styles.statusHeadline} numberOfLines={1}>
           {error ? `ERR: ${error}` : current?.headline ?? ''}
         </Text>
-        <Text style={styles.statusDim}>{autoEnabled ? `NEXT ${nextMin}M` : 'MANUAL'}</Text>
+        <Text style={styles.statusDim}>
+          {autoEnabled ? `NEXT ${formatCountdown(nextMin)}` : 'MANUAL'}
+        </Text>
         <TouchableOpacity
           onPress={() => setMode(m => (m === 'history' ? 'brief' : 'history'))}
           hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
@@ -427,7 +430,7 @@ export default function TechBriefWidget() {
                 <Text style={styles.dimText}>{'> NO BRIEF YET'}</Text>
                 <Text style={styles.dimText}>
                   {autoEnabled
-                    ? '> AUTO GENERATES EVERY HOUR ON THE HOUR'
+                    ? `> AUTO GENERATES EVERY ${BRIEF_SLOT_HOURS} HOURS`
                     : '> AUTO OFF — PRESS [▶ GEN]'}
                 </Text>
               </>

@@ -12,7 +12,7 @@ import {
 } from '@/api/notionApi';
 import { useClaudeStore } from './useClaudeStore';
 import { ClaudeApiUsageRecord, TechBrief, TechBriefMeta } from '@/types';
-import { hourSlotKey, hourSlotStart } from '@/utils/formatters';
+import { briefSlotKey, briefSlotStart } from '@/utils/formatters';
 
 const AUTO_KEY = 'techBrief.autoEnabled';
 const ROTATE_KEY = 'techBrief.rotateEnabled';
@@ -111,7 +111,7 @@ export const useTechBriefStore = create<TechBriefState>((set, get) => ({
   generate: async (force = false) => {
     if (get().phase !== 'idle') return;
     const now = new Date();
-    const slotKey = hourSlotKey(now);
+    const slotKey = briefSlotKey(now);
     let usage: ClaudeApiUsageRecord | undefined;
 
     set({ phase: 'collecting', phaseStartedAt: Date.now(), error: null });
@@ -131,7 +131,7 @@ export const useTechBriefStore = create<TechBriefState>((set, get) => ({
       set({ phase: 'saving' });
       const brief: TechBrief = {
         slotKey,
-        slotStart: hourSlotStart(now).toISOString(),
+        slotStart: briefSlotStart(now).toISOString(),
         headline: result.headline,
         items: result.items,
         model: result.model || BRIEF_MODEL,
