@@ -49,6 +49,17 @@ React Native 0.84 + TypeScript app targeting Android and iOS.
 | `store/useAuthStore.ts` | Zustand auth store — `token`, `isAuthenticated`, `setToken`, `clearToken` |
 | `types/index.ts` | Shared types: `ApiResponse<T>`, Notion page/database shapes |
 | `components/`, `hooks/`, `utils/` | Empty, ready to populate |
+| `village/` | 마을 tab — WebView of `https://socket.jihun.site/village/` (see below) |
+
+### Village tab (`src/village/`)
+`VillageTab.tsx` embeds `https://socket.jihun.site/village/` in a WebView (`config.ts`: `VILLAGE_WHO='kj'`, `VILLAGE_THEME='soft'`). The page itself lives in the socket-server repo, not here.
+
+| Direction | Bridge messages |
+|-----------|-----------------|
+| App → page (`window.villageBridge.receive`) | `weather` {temp, code, sunrise, sunset, city, lat, lon}, `visible` {value}, `layout` {value: `compact` \| `full`} |
+| Page → app (`postMessage`) | `ready`, `fullscreen` {value} |
+
+The last value of each app → page message is re-sent on every `ready`. The page is recreated only when the tab becomes visible again (older than 6 h, no `ready` for 20 s, or an error showing).
 
 ### Path alias
 `@/*` resolves to `src/*` — configured in both `tsconfig.json` (`paths`) and `babel.config.js` (`module-resolver`).

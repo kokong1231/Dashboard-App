@@ -4,6 +4,7 @@ import Animated, { FadeOut, ZoomIn } from 'react-native-reanimated';
 import { Guest, PacketStream, SPRITE_H, SPRITE_W } from './CrossLinkGuest';
 import { useChatVisitStore } from '@/store/useChatVisitStore';
 import { sectionRects } from '@/utils/sectionRects';
+import { useVillageStore } from '@/village/useVillageStore';
 import { FONTS } from '@/theme';
 
 const SCREEN_W = Dimensions.get('window').width;
@@ -20,6 +21,8 @@ function ChatVisitor({ hidden = false }: { hidden?: boolean }) {
   const key = useChatVisitStore(s => s.key);
   const section = useChatVisitStore(s => s.section);
   const line = useChatVisitStore(s => s.line);
+  // 가려진 칸이 바뀌면 다시 그리고, 마을 위를 가로지르는 패킷은 생략한다
+  const villageShown = useVillageStore(s => s.visible);
   const rootRef = useRef<View>(null);
   const [origin, setOrigin] = useState<{ x: number; y: number; h: number } | null>(null);
 
@@ -41,8 +44,12 @@ function ChatVisitor({ hidden = false }: { hidden?: boolean }) {
     const bubbleLeft = Math.max(8, Math.min(center.x - BUBBLE_W / 2, SCREEN_W - BUBBLE_W - 8));
     body = (
       <>
-        {phase === 'arrive' && <PacketStream key={`cin-${key}`} from={edge} to={center} />}
-        {phase === 'leave' && <PacketStream key={`cout-${key}`} from={center} to={edge} />}
+        {!villageShown && phase === 'arrive' && (
+          <PacketStream key={`cin-${key}`} from={edge} to={center} />
+        )}
+        {!villageShown && phase === 'leave' && (
+          <PacketStream key={`cout-${key}`} from={center} to={edge} />
+        )}
         <Guest phase={phase} spot={spot} line={null} />
         {phase === 'talk' && line && (
           <Animated.View

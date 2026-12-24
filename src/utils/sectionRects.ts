@@ -10,6 +10,47 @@ export interface SectionRect {
 
 export const sectionRects = new Map<number, SectionRect>();
 
+// ── 가려진 섹션 ──────────────────────────────────────────────────────────────
+// 마을 지도가 떠 있는 섹션은 목록에서 빼 둔다 — 캐릭터·손님·장난이 숨은 섹션처럼 건너뛴다.
+// 빼 둔 동안 잰 위치는 따로 들고 있다가, 풀 때 돌려놓는다.
+const blocked = new Map<number, SectionRect | null>();
+const blockListeners = new Set<() => void>();
+const notifyBlock = () => blockListeners.forEach(fn => fn());
+
+/** 섹션 위치 등록(null 이면 해제) */
+export function setSectionRect(id: number, rect: SectionRect | null) {
+  if (blocked.has(id)) {
+    blocked.set(id, rect);
+    notifyBlock();
+  } else if (rect) sectionRects.set(id, rect);
+  else sectionRects.delete(id);
+}
+
+export function blockSection(id: number, on: boolean) {
+  if (on === blocked.has(id)) return;
+  if (on) {
+    blocked.set(id, sectionRects.get(id) ?? null);
+    sectionRects.delete(id);
+  } else {
+    const rect = blocked.get(id);
+    blocked.delete(id);
+    if (rect) sectionRects.set(id, rect);
+  }
+  notifyBlock();
+}
+
+export const isSectionBlocked = (id: number) => blocked.has(id);
+
+/** 가려진 섹션들이 차지한 자리 (window 좌표) */
+export const blockedRects = () => [...blocked.values()].filter((r): r is SectionRect => r !== null);
+
+export function onBlockChange(fn: () => void) {
+  blockListeners.add(fn);
+  return () => {
+    blockListeners.delete(fn);
+  };
+}
+
 // ── 쌓이는 더미 ─────────────────────────────────────────────────────────────
 // 내리는 것(눈·비·꽃잎·낙엽)은 치운 직후부터 다시 실시간으로 쌓이고, 몽글이가 와서 치우면 걷힌다.
 
