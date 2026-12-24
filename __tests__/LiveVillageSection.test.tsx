@@ -75,9 +75,16 @@ test('마을 탭이 보이는 동안만 그 칸의 쌓임 효과를 끈다', () 
   expect(effectsShown()).toBe(true);
 });
 
-test('장난 연출은 전체 화면 동안만 끈다', () => {
-  act(() => tabs().onIndexChange(1));
+test('마을 탭이 보이는 동안 그 칸의 장난 연출을 끈다', () => {
   expect(prankOff()).toBe(false);
-  act(() => useVillageStore.getState().setFull(true));
+  act(() => tabs().onIndexChange(1));
   expect(prankOff()).toBe(true);
+  act(() => tabs().onIndexChange(0));
+  expect(prankOff()).toBe(false);
+});
+
+test('교차 매칭 중에 마을 탭을 열면 연출을 접는다', () => {
+  act(() => useCrossLinkStore.setState({ phase: 'talk', text: '궁합' }));
+  act(() => tabs().onIndexChange(1));
+  expect(useCrossLinkStore.getState().phase).toBe('idle');
 });

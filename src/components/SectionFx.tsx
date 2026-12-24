@@ -4,7 +4,7 @@ import SeasonFall from './SeasonFall';
 import SeasonPile from './SeasonPile';
 import PrankSection from './PrankFx';
 import { RADIUS } from '@/theme';
-import { sectionRects } from '@/utils/sectionRects';
+import { setSectionRect } from '@/utils/sectionRects';
 import { useFallKind } from '@/hooks/useFallKind';
 
 interface Props {
@@ -13,10 +13,8 @@ interface Props {
   /** 섹션 식별자 — 꽃잎 타이밍 분산과 캐릭터 이동 대상 등록에 쓴다 */
   seed: number;
   petals?: boolean;
-  /** 쌓임·내림 효과를 감춘다 (마을 지도를 덮지 않게) */
+  /** 쌓임·내림 효과와 상대 펫의 장난 연출을 감춘다 (마을 지도를 덮지 않게) */
   calm?: boolean;
-  /** 상대 펫의 장난 연출을 감춘다 */
-  noPrank?: boolean;
 }
 
 /**
@@ -24,22 +22,14 @@ interface Props {
  * 계절에 맞춰 눈·꽃잎·낙엽(비 오는 날엔 비)이 내려 바닥에 쌓이고,
  * 자기 위치를 등록해 몽글이가 넘어와 치우거나 갖고 놀 수 있게 한다.
  */
-export default function SectionFx({
-  children,
-  style,
-  seed,
-  petals = true,
-  calm = false,
-  noPrank = false,
-}: Props) {
+export default function SectionFx({ children, style, seed, petals = true, calm = false }: Props) {
   const ref = useRef<View>(null);
   const kind = useFallKind();
 
   const measure = useCallback(() => {
     ref.current?.measureInWindow((x, y, w, h) => {
       // 숨겨진(전체화면 모드) 섹션은 크기가 0 이라 대상에서 빠진다
-      if (w > 60 && h > 60) sectionRects.set(seed, { x, y, w, h });
-      else sectionRects.delete(seed);
+      setSectionRect(seed, w > 60 && h > 60 ? { x, y, w, h } : null);
     });
   }, [seed]);
 
@@ -55,7 +45,7 @@ export default function SectionFx({
       }}
     >
       {/* 상대 펫의 장난이 걸리면 내용물이 뒤집히거나 낙서가 덮인다 */}
-      <PrankSection seed={seed} off={noPrank}>
+      <PrankSection seed={seed} off={calm}>
         {children}
       </PrankSection>
       {/* 감출 때도 내리지 않는다 — 크기가 0 이 되어 알갱이 애니메이션만 멈춘다 */}

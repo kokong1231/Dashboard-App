@@ -32,6 +32,9 @@ export default function LiveVillageSection({ style }: { style?: StyleProp<ViewSt
     (i: number) => {
       setIndex(i);
       setVisible(i === VILLAGE_INDEX);
+      // 교차 매칭 연출 중에 마을을 열면 지도를 덮지 않게 바로 완성본으로
+      const cross = useCrossLinkStore.getState();
+      if (i === VILLAGE_INDEX && cross.phase !== 'idle') cross.abort();
     },
     [setVisible],
   );
@@ -43,13 +46,14 @@ export default function LiveVillageSection({ style }: { style?: StyleProp<ViewSt
         if (prev.phase !== 'idle' || st.phase === 'idle') return;
         setIndex(0);
         setFull(false);
+        setVisible(false);
       }),
-    [setFull],
+    [setFull, setVisible],
   );
 
   return (
-    // 지도를 덮지 않게: 마을이 보이면 쌓임 효과를, 전체 화면에선 장난 연출도 끈다
-    <SectionFx style={style} seed={LIVE_LINK_SECTION} calm={villageShown} noPrank={full}>
+    // 지도를 덮지 않게: 마을이 보이면 쌓임 효과와 장난 연출을 끈다
+    <SectionFx style={style} seed={LIVE_LINK_SECTION} calm={villageShown}>
       <SwipeTabs tabs={TABS} index={index} onIndexChange={onIndexChange} hideTabBar={full} />
     </SectionFx>
   );

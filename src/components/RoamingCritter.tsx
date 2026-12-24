@@ -16,7 +16,15 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '@/theme';
-import { cleanSection, dustLevel, SectionRect, sectionRects } from '@/utils/sectionRects';
+import {
+  blockedRects,
+  cleanSection,
+  dustLevel,
+  isSectionBlocked,
+  onBlockChange,
+  SectionRect,
+  sectionRects,
+} from '@/utils/sectionRects';
 import { LIVE_LINK_SECTION, useCrossLinkStore } from '@/store/useCrossLinkStore';
 import { useMediaStore } from '@/store/useMediaStore';
 import { broomDir, broomMode, broomSection, broomX } from '@/utils/broom';
@@ -493,6 +501,10 @@ interface Origin {
   y: number;
 }
 
+/** 가려진 칸 둘레에 두는 여유 — 빗자루·효과와 머리 위 말풍선까지 */
+const COVER_PAD = 16;
+const COVER_BUBBLE = 40;
+
 /** 섹션 하단에서 떠 있을 높이와 좌우 범위 (오버레이 좌표) */
 function groundOf(r: SectionRect, o: Origin) {
   return {
@@ -513,6 +525,9 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   const rootRef = useRef<View>(null);
   const originRef = useRef<Origin | null>(null);
   const [ready, setReady] = useState(false);
+  const [origin, setOrigin] = useState<Origin | null>(null);
+  const [covers, setCovers] = useState<SectionRect[]>(blockedRects);
+  useEffect(() => onBlockChange(() => setCovers(blockedRects())), []);
   const [mode, setMode] = useState<Mode>('idle');
   const [bubble, setBubble] = useState<string | null>(null);
   const [prop, setProp] = useState<Prop>(null);
@@ -589,6 +604,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   const measureRoot = () => {
     rootRef.current?.measureInWindow((wx, wy) => {
       originRef.current = { x: wx, y: wy };
+      setOrigin(o => (o && o.x === wx && o.y === wy ? o : { x: wx, y: wy }));
       ox.set(wx);
       setReady(true);
     });
@@ -1095,6 +1111,8 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       const g = groundFor(LIVE_LINK_SECTION);
       // 기다리는 사이 연출이 끝났으면(시간 초과) 다음 일로
       if (useCrossLinkStore.getState().phase !== 'summon') return settle();
+      // 마을 탭이 아직 그 칸을 가리고 있으면 첫 탭으로 돌아올 때까지 기다린다
+      if (isSectionBlocked(LIVE_LINK_SECTION)) return later(summon, 200);
       // 마을 전체 화면에서 숨은 거라면 화면이 곧 돌아오므로, 접지 말고 잠깐 뒤에 간다
       if (hiddenRef.current && !useMediaStore.getState().expanded) return later(summon, 500);
       if (!g || hiddenRef.current) {
@@ -1240,6 +1258,11 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       const st = prank().inc;
       const plan = st.plan;
       if (!plan || (st.phase !== 'pranked' && st.phase !== 'leave')) return settle();
+      // 가려진 칸의 장난은 연출 없이 거둔다
+      if (isSectionBlocked(plan.section)) {
+        if (prank().startFix()) prank().fixDone();
+        return settle();
+      }
       const fixHere = () => {
         const ms = prank().startFix();
         if (!ms) return settle();
@@ -1308,6 +1331,55 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
         if (i === 'pranked') request('prankFix');
       }
     });
+
+    // ── 마을 탭이 보이면 그 칸에서 바로 나온다 ──────────────────────────────
+    const evacuate = () => {
+      setSculpts(list =>
+        list.some(v => isSectionBlocked(v.section))
+          ? list.filter(v => !isSectionBlocked(v.section))
+          : list,
+      );
+      // 잡고 있는 중이면 놓을 때 가려지지 않은 칸을 고른다
+      if (section == null || !isSectionBlocked(section) || held) return;
+      const list = sections();
+      const id = list.length ? pick(list)[0] : null;
+      const g = groundFor(id);
+      const spot = g ? { x: rand(g.minX, g.maxX), y: g.y } : null;
+      const jump = () => {
+        section = id;
+        if (!spot) return;
+        pos = spot;
+        x.set(spot.x);
+        y.set(spot.y);
+      };
+
+      if (busy === 'prankOut') {
+        // 장난 원정은 끊지 않고, 돌아올 자리만 옮긴다
+        if (!spot) return;
+        home = spot;
+        const ph = prank().out.phase;
+        if (ph === 'leaving' || ph === 'away') {
+          section = id;
+          return;
+        }
+        if (ph === 'returning') {
+          stopTravel();
+          section = id;
+          return comeBack();
+        }
+        return jump();
+      }
+      const fixing = busy === 'prankFix';
+      stopTickers();
+      halt();
+      down = false;
+      jump();
+      // 크로스 매치는 연출이 접히면서 구독 쪽에서 마무리한다
+      if (busy === 'cross') return;
+      if (fixing) prank().fixDone();
+      settle();
+    };
+    const unsubBlock = onBlockChange(evacuate);
 
     // 누르면 띵! 하고 뒤집혀 떨어진다
     knockRef.current = () => {
@@ -1439,6 +1511,7 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       stopTickers();
       endBroom();
       broomMode.set(0);
+      unsubBlock();
       unsubCross();
       unsubPrank();
     };
@@ -1491,9 +1564,22 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
   });
 
   // ── 스타일 ─────────────────────────────────────────────────────────────────
-  const moverStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.value }, { translateY: y.value }],
-  }));
+  // 가려진 칸들의 자리 [왼, 위, 오른, 아래] (오버레이 좌표)
+  const coverBoxes = origin
+    ? covers.map(r => [
+        r.x - origin.x - COVER_PAD - SPRITE_W,
+        r.y - origin.y - COVER_PAD - SPRITE_H,
+        r.x - origin.x + r.w + COVER_PAD,
+        r.y - origin.y + r.h + COVER_BUBBLE,
+      ])
+    : [];
+  const moverStyle = useAnimatedStyle(() => {
+    // 날아서 지나갈 때도 마을 위에는 그리지 않는다 — 화면 밖으로 빼야 터치도 가로채지 않는다
+    const covered = coverBoxes.some(
+      b => x.value > b[0] && x.value < b[2] && y.value > b[1] && y.value < b[3],
+    );
+    return { transform: [{ translateX: x.value }, { translateY: covered ? -10000 : y.value }] };
+  });
   const floatStyle = useAnimatedStyle(() => ({
     transform: [
       { translateY: -bob.value * 4 * (1 - sink.value) + sink.value * 6 },
@@ -1544,9 +1630,18 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
     >
       {ready && !hidden && trail && (
         <View key={trail.key} style={StyleSheet.absoluteFill} pointerEvents="none">
-          {trail.pts.map((pt, i) => (
-            <TrailDot key={i} pt={pt} index={i} progress={tp} />
-          ))}
+          {trail.pts.map((pt, i) =>
+            // 점은 스프라이트 밑단 기준이라 반 폭을 빼고 견준다
+            coverBoxes.some(
+              b =>
+                pt.x - SPRITE_W / 2 > b[0] &&
+                pt.x - SPRITE_W / 2 < b[2] &&
+                pt.y - SPRITE_H > b[1] &&
+                pt.y - SPRITE_H < b[3],
+            ) ? null : (
+              <TrailDot key={i} pt={pt} index={i} progress={tp} />
+            ),
+          )}
         </View>
       )}
       {/* 쌓인 눈으로 빚어 둔 눈사람·눈토끼 */}
