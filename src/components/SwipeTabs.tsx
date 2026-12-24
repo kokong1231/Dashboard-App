@@ -91,6 +91,8 @@ export default function SwipeTabs({
   const onLayout = (e: LayoutChangeEvent) => {
     const w = Math.round(e.nativeEvent.layout.width);
     const h = Math.round(e.nativeEvent.layout.height);
+    // 상위가 display:none 이면 0 이 온다 — 반영하면 페이지(WebView)가 내려간다
+    if (w <= 0 || h <= 0) return;
     if (w !== size.w || h !== size.h) setSize({ w, h });
   };
 

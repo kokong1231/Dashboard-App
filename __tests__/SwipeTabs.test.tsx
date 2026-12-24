@@ -132,3 +132,19 @@ test('hideTabBar 는 탭 줄만 숨긴다', async () => {
   expect(tree.root.findAllByType(TouchableOpacity)).toHaveLength(0);
   expect(JSON.stringify(tree.toJSON())).toContain('첫 화면');
 });
+
+test('상위가 display:none 이라 0 크기가 와도 페이지를 내리지 않는다', async () => {
+  const tree = await render(<SwipeTabs tabs={TABS} />);
+  await layout(tree);
+  await press(tree, 1);
+
+  const pager = tree.root.findAll(
+    n => typeof n.type === 'string' && !!n.props.onLayout && !n.props.onMoveShouldSetResponder,
+  )[0];
+  await ReactTestRenderer.act(() => {
+    pager.props.onLayout({ nativeEvent: { layout: { width: 0, height: 0 } } });
+  });
+
+  expect(JSON.stringify(tree.toJSON())).toContain('둘째 화면');
+  expect(offsetX(tree)).toBe(300);
+});

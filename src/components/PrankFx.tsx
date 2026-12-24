@@ -375,8 +375,17 @@ export function PlanOverlay({
  * 상대 펫이 이 섹션에 장난을 치면 내용물이 뒤집히거나 낙서가 덮이고,
  * 내 펫이 수습하는 동안 조금씩(엎치락뒤치락) 원래대로 돌아온다.
  */
-function PrankSection({ seed, children }: { seed: number; children: React.ReactNode }) {
-  const plan = usePrankStore(s => (s.inc.plan?.section === seed ? s.inc.plan : null));
+function PrankSection({
+  seed,
+  off = false,
+  children,
+}: {
+  seed: number;
+  /** 연출을 감춘다 (내용물 트리는 그대로) */
+  off?: boolean;
+  children: React.ReactNode;
+}) {
+  const plan = usePrankStore(s => (!off && s.inc.plan?.section === seed ? s.inc.plan : null));
   const phase = usePrankStore(s => s.inc.phase);
   const fixMs = usePrankStore(s => s.inc.fixMs);
   const amt = useSharedValue(0);

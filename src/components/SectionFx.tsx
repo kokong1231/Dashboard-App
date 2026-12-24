@@ -13,6 +13,10 @@ interface Props {
   /** 섹션 식별자 — 꽃잎 타이밍 분산과 캐릭터 이동 대상 등록에 쓴다 */
   seed: number;
   petals?: boolean;
+  /** 쌓임·내림 효과를 감춘다 (마을 지도를 덮지 않게) */
+  calm?: boolean;
+  /** 상대 펫의 장난 연출을 감춘다 */
+  noPrank?: boolean;
 }
 
 /**
@@ -20,7 +24,14 @@ interface Props {
  * 계절에 맞춰 눈·꽃잎·낙엽(비 오는 날엔 비)이 내려 바닥에 쌓이고,
  * 자기 위치를 등록해 몽글이가 넘어와 치우거나 갖고 놀 수 있게 한다.
  */
-export default function SectionFx({ children, style, seed, petals = true }: Props) {
+export default function SectionFx({
+  children,
+  style,
+  seed,
+  petals = true,
+  calm = false,
+  noPrank = false,
+}: Props) {
   const ref = useRef<View>(null);
   const kind = useFallKind();
 
@@ -44,13 +55,23 @@ export default function SectionFx({ children, style, seed, petals = true }: Prop
       }}
     >
       {/* 상대 펫의 장난이 걸리면 내용물이 뒤집히거나 낙서가 덮인다 */}
-      <PrankSection seed={seed}>{children}</PrankSection>
-      <SeasonPile seed={seed} kind={kind} />
-      {petals && <SeasonFall seed={seed} kind={kind} />}
+      <PrankSection seed={seed} off={noPrank}>
+        {children}
+      </PrankSection>
+      {/* 감출 때도 내리지 않는다 — 크기가 0 이 되어 알갱이 애니메이션만 멈춘다 */}
+      <View
+        testID="section-fx-effects"
+        style={[StyleSheet.absoluteFill, calm && styles.hidden]}
+        pointerEvents="none"
+      >
+        <SeasonPile seed={seed} kind={kind} />
+        {petals && <SeasonFall seed={seed} kind={kind} />}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { borderRadius: RADIUS.md, overflow: 'hidden' },
+  hidden: { display: 'none' },
 });

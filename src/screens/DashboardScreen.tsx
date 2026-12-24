@@ -8,7 +8,8 @@ import WeatherWidget from '@/components/WeatherWidget';
 import CalendarWidget from '@/components/CalendarWidget';
 import ShortcutWidget from '@/components/ShortcutWidget';
 // import CanvasWidget from '@/components/CanvasWidget'; // 캔버스 임시 비활성화 (사용 빈도 낮음)
-import LiveLinkWidget from '@/components/LiveLinkWidget';
+import LiveVillageSection from '@/components/LiveVillageSection';
+import { useVillageStore } from '@/village/useVillageStore';
 import MediaDeckWidget from '@/components/MediaDeckWidget';
 import EqualizerBars from '@/components/EqualizerBars';
 import SwipeTabs, { SwipeTab } from '@/components/SwipeTabs';
@@ -52,6 +53,8 @@ export default function DashboardScreen() {
   const initLink = useLinkStore(s => s.init);
   // 미디어를 펼치면 좌측 컬럼만 남긴다 (WebView 는 다시 마운트되지 않아 재생이 이어진다)
   const expanded = useMediaStore(s => s.expanded);
+  // 마을 전체 화면은 같은 방식으로 라이브 링크 칸만 남긴다
+  const villageFull = useVillageStore(s => s.full);
 
   // 화면을 세 손가락으로 터치하면 미디어 음소거 전환 (한 번의 터치 동작에 한 번만)
   const toggleMute = useMediaStore(s => s.toggleMute);
@@ -90,13 +93,15 @@ export default function DashboardScreen() {
       <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
 
       <Animated.View entering={FadeIn.duration(600)} style={styles.content}>
-        <HeaderBar />
+        <View style={villageFull && styles.hidden}>
+          <HeaderBar />
+        </View>
 
         <View style={styles.columns}>
           {/* Left: Weather + Calendar */}
           <Animated.View
             entering={SlideInLeft.duration(500).delay(150)}
-            style={[styles.colLeft, expanded && styles.colFull]}
+            style={[styles.colLeft, expanded && styles.colFull, villageFull && styles.hidden]}
           >
             <View style={styles.leftStack}>
               <SectionFx style={styles.weatherArea} seed={1}>
@@ -111,7 +116,7 @@ export default function DashboardScreen() {
           {/* Center: 단축키 치트시트 */}
           <Animated.View
             entering={FadeInUp.duration(500).delay(300)}
-            style={[styles.colCenter, expanded && styles.hidden]}
+            style={[styles.colCenter, (expanded || villageFull) && styles.hidden]}
           >
             <SectionFx style={styles.fill} seed={3}>
               <ShortcutWidget />
@@ -121,29 +126,27 @@ export default function DashboardScreen() {
           {/* Right: News + Claude Monitor */}
           <Animated.View
             entering={SlideInRight.duration(500).delay(150)}
-            style={[styles.colRight, expanded && styles.hidden]}
+            style={[styles.colRight, expanded && styles.hidden, villageFull && styles.colFull]}
           >
             <View style={styles.rightStack}>
-              <SectionFx style={styles.newsArea} seed={4}>
-                {/* <CanvasWidget /> */}
-                <LiveLinkWidget />
-              </SectionFx>
-              <SectionFx style={styles.sysArea} seed={5}>
+              {/* <CanvasWidget /> */}
+              <LiveVillageSection style={styles.newsArea} />
+              <SectionFx style={[styles.sysArea, villageFull && styles.hidden]} seed={5}>
                 <ClaudeMonitorWidget />
               </SectionFx>
             </View>
           </Animated.View>
         </View>
       </Animated.View>
-      {/* 섹션들을 넘나드는 몽글이 (미디어 전체화면 중엔 숨김) */}
-      <RoamingCritter hidden={expanded} />
+      {/* 섹션들을 넘나드는 몽글이 (미디어·마을 전체화면 중엔 숨김) */}
+      <RoamingCritter hidden={expanded || villageFull} />
       {/* 크로스 매치가 새로 써질 때 ohs 대시보드에서 찾아오는 후드 홀로그램 */}
-      <CrossLinkGuest hidden={expanded} />
+      <CrossLinkGuest hidden={expanded || villageFull} />
       {/* 더블 탭 장난: 상대 펫이 장난치러 건너옴 / 내 펫이 다녀와서 보고 */}
-      <PrankVisitor hidden={expanded} />
+      <PrankVisitor hidden={expanded || villageFull} />
       {/* ohs 가 폰으로 채팅하면 후드 캐릭터가 놀러와 그 말을 읽어 줌 */}
-      <ChatVisitor hidden={expanded} />
-      <PrankReport hidden={expanded} />
+      <ChatVisitor hidden={expanded || villageFull} />
+      <PrankReport hidden={expanded || villageFull} />
       <MuteToast />
       <CrossLinkToast />
     </View>
