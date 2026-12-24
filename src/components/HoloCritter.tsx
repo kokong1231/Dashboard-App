@@ -24,6 +24,7 @@ import {
   sectionRects,
 } from '@/utils/sectionRects';
 import { DiagLevel, DiagLine, runDiagnostics, summarize } from '@/utils/diagnostics';
+import { useMediaStore } from '@/store/useMediaStore';
 import { LIVE_LINK_SECTION, useCrossLinkStore } from '@/store/useCrossLinkStore';
 import { usePrankStore } from '@/store/usePrankStore';
 import { startAmbient } from '@/utils/ambient';
@@ -1393,6 +1394,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       const g = groundFor(LIVE_LINK_SECTION);
       // 기다리는 사이 연출이 끝났으면(시간 초과) 다음 일로
       if (useCrossLinkStore.getState().phase !== 'summon') return settle();
+      // 마을 전체 화면에서 숨은 거라면 화면이 곧 돌아오므로, 접지 말고 잠깐 뒤에 간다
+      if (hiddenRef.current && !useMediaStore.getState().expanded) return later(summon, 500);
       if (!g || hiddenRef.current) {
         useCrossLinkStore.getState().abort();
         return settle();

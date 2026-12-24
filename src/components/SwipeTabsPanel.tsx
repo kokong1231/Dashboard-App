@@ -79,8 +79,9 @@ export default function SwipeTabsPanel({
   const onLayout = (e: LayoutChangeEvent) => {
     const w = Math.round(e.nativeEvent.layout.width);
     const h = Math.round(e.nativeEvent.layout.height);
-    if (w !== width) setWidth(w);
-    if (h !== height) setHeight(h);
+    // 상위가 display:none 이면 0 이 온다 — 그대로 두지 않으면 페이지(WebView)가 내려간다
+    if (w > 0 && w !== width) setWidth(w);
+    if (h > 0 && h !== height) setHeight(h);
   };
 
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {

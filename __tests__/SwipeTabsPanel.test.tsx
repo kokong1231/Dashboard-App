@@ -112,3 +112,13 @@ test('hideTabBar 는 탭 줄만 숨김', () => {
   expect(texts(r)).toEqual(['page-A']);
   expect(r.root.findByType(ScrollView).props.scrollEnabled).toBe(true);
 });
+
+test('숨겨져 크기가 0 이 돼도 페이지를 내리지 않고 같은 탭에 머묾', () => {
+  const r = render(<SwipeTabsPanel tabs={tabs} index={1} />);
+  layout(r);
+  const page = r.root.findAllByType(Text).find(t => t.props.children === 'page-B');
+  const pager = r.root.findAll(n => typeof n.props.onLayout === 'function')[0];
+  act(() => pager.props.onLayout({ nativeEvent: { layout: { width: 0, height: 0 } } }));
+  expect(r.root.findAllByType(Text)).toContain(page);
+  expect(texts(r)).toContain('▸ B');
+});

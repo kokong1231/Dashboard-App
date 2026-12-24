@@ -10,6 +10,7 @@ import { useTechBriefStore } from '@/store/useTechBriefStore';
 import { useMediaStore } from '@/store/useMediaStore';
 import { useLinkStore } from '@/store/useLinkStore';
 import { useDeckStore } from '@/store/useDeckStore';
+import { useVillageStore } from '@/village/useVillageStore';
 import MuteToast from '@/components/MuteToast';
 import MatrixBackground from '@/components/MatrixBackground';
 import HeaderBar from '@/components/HeaderBar';
@@ -87,6 +88,8 @@ export default function DashboardScreen() {
   const initLink         = useLinkStore(s => s.init);
   // 미디어 덱을 펼치면 좌측 컬럼만 남기고 나머지를 숨긴다 (WebView 는 다시 마운트되지 않는다)
   const expanded         = useMediaStore(s => s.expanded);
+  // 마을 전체 화면은 같은 방식으로 오른쪽 위 패널만 남긴다
+  const villageFull = useVillageStore(s => s.full);
 
   // 화면을 다섯 손가락으로 터치하면 미디어 음소거 전환 (한 번의 터치 동작에 한 번만)
   const toggleMute = useMediaStore(s => s.toggleMute);
@@ -152,7 +155,7 @@ export default function DashboardScreen() {
 
       <Animated.View entering={FadeIn.duration(800)} style={styles.content}>
         {/* Header with Matrix rain clipped to header area only */}
-        <View style={styles.headerWrapper}>
+        <View style={[styles.headerWrapper, villageFull && styles.hidden]}>
           <MatrixBackground containerHeight={42} streams={30} opacity={0.7} />
           <HeaderBar />
         </View>
@@ -161,7 +164,7 @@ export default function DashboardScreen() {
           {/* Left: Weather + Calendar */}
           <Animated.View
             entering={SlideInLeft.duration(600).delay(200)}
-            style={[styles.colLeft, expanded && styles.colFull]}
+            style={[styles.colLeft, expanded && styles.colFull, villageFull && styles.hidden]}
           >
             <View style={styles.leftStack}>
               <GlitchView style={styles.weatherArea} seed={1}>
@@ -176,7 +179,7 @@ export default function DashboardScreen() {
           {/* Center: Notion (top) + Tech Brief (bottom) */}
           <Animated.View
             entering={FadeInUp.duration(600).delay(400)}
-            style={[styles.colCenter, expanded && styles.hidden]}
+            style={[styles.colCenter, (expanded || villageFull) && styles.hidden]}
           >
             <View style={styles.centerStack}>
               <GlitchView style={styles.notionArea} seed={3}>
@@ -191,13 +194,13 @@ export default function DashboardScreen() {
           {/* Right: News + SysMonitor */}
           <Animated.View
             entering={SlideInRight.duration(600).delay(200)}
-            style={[styles.colRight, expanded && styles.hidden]}
+            style={[styles.colRight, expanded && styles.hidden, villageFull && styles.colFull]}
           >
             <View style={styles.rightStack}>
-              <GlitchView style={styles.newsArea} seed={5}>
+              <GlitchView style={styles.newsArea} seed={5} hidden={villageFull}>
                 <NewsWidget />
               </GlitchView>
-              <GlitchView style={styles.sysArea} seed={6}>
+              <GlitchView style={[styles.sysArea, villageFull && styles.hidden]} seed={6}>
                 <SysMonitorWidget />
               </GlitchView>
             </View>
@@ -205,13 +208,13 @@ export default function DashboardScreen() {
         </View>
       </Animated.View>
 
-      {/* 섹션을 넘나들며 오염된 신호를 패치하는 홀로그램 후드 캐릭터 (미디어 전체화면 중엔 숨김) */}
-      <HoloCritter hidden={expanded} />
+      {/* 섹션을 넘나들며 오염된 신호를 패치하는 홀로그램 후드 캐릭터 (미디어·마을 전체화면 중엔 숨김) */}
+      <HoloCritter hidden={expanded || villageFull} />
       {/* 크로스 매치가 새로 써질 때 jin 대시보드에서 전송돼 오는 몽글이 */}
-      <CrossLinkGuest hidden={expanded} />
+      <CrossLinkGuest hidden={expanded || villageFull} />
       {/* 더블 탭 장난: 상대 펫이 장난치러 건너옴 / 내 펫이 다녀와서 보고 */}
-      <PrankVisitor hidden={expanded} />
-      <PrankReport hidden={expanded} />
+      <PrankVisitor hidden={expanded || villageFull} />
+      <PrankReport hidden={expanded || villageFull} />
       <ScanBeam />
       <GitPushToast />
       <DigitalReveal />
