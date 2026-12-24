@@ -36,6 +36,8 @@ export interface WeatherDaily {
   temperature_2m_min: number[];
   weather_code: number[];
   precipitation_probability_max: number[];
+  sunrise: string[];
+  sunset: string[];
 }
 
 export interface WeatherData {
