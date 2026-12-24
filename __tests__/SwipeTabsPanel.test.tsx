@@ -42,11 +42,11 @@ function layout(r: Renderer) {
 }
 
 function swipeTo(r: Renderer, x: number) {
-  act(() =>
-    r.root
-      .findByType(ScrollView)
-      .props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x, y: 0 } } }),
-  );
+  act(() => {
+    const pager = r.root.findByType(ScrollView);
+    pager.props.onScrollBeginDrag();
+    pager.props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x, y: 0 } } });
+  });
 }
 
 test('기존 형태: 첫 탭이 활성이고 탭 줄이 보임', () => {
@@ -121,4 +121,33 @@ test('숨겨져 크기가 0 이 돼도 페이지를 내리지 않고 같은 탭�
   act(() => pager.props.onLayout({ nativeEvent: { layout: { width: 0, height: 0 } } }));
   expect(r.root.findAllByType(Text)).toContain(page);
   expect(texts(r)).toContain('▸ B');
+});
+
+test('가로 제스처를 쓰는 탭에는 옆 탭으로 가는 손잡이가 생기고, 탭 줄을 숨기면 없어짐', () => {
+  const capture: SwipeTab[] = tabs.map((t, i) => ({ ...t, capturesHorizontalGestures: i > 0 }));
+  const edges = (r: Renderer) =>
+    r.root
+      .findAll(n => typeof n.props.testID === 'string' && typeof n.type === 'string')
+      .map(n => n.props.testID);
+  const r = render(<SwipeTabsPanel tabs={capture} index={0} />);
+  layout(r);
+  expect(edges(r)).toEqual([]);
+  act(() => r.update(<SwipeTabsPanel tabs={capture} index={1} />));
+  expect(edges(r)).toEqual(['swipe-edge-prev', 'swipe-edge-next']);
+  act(() => r.update(<SwipeTabsPanel tabs={capture} index={2} />));
+  expect(edges(r)).toEqual(['swipe-edge-prev']);
+  act(() => r.update(<SwipeTabsPanel tabs={capture} index={2} hideTabBar />));
+  expect(edges(r)).toEqual([]);
+});
+
+test('끌지 않았는데 온 스크롤 끝 알림은 방금 고른 탭을 되돌리지 않음', () => {
+  const r = render(<SwipeTabsPanel tabs={tabs} index={1} />);
+  layout(r);
+  press(r, 0);
+  act(() =>
+    r.root
+      .findByType(ScrollView)
+      .props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: WIDTH, y: 0 } } }),
+  );
+  expect(texts(r)).toContain('▸ A');
 });
