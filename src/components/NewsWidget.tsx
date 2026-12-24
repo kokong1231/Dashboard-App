@@ -69,9 +69,13 @@ export default function NewsWidget() {
         if (prev.phase !== 'idle' || st.phase === 'idle') return;
         setIndex(0);
         setFull(false);
+        setVisible(false);
       }),
-    [setFull],
+    [setFull, setVisible],
   );
+
+  // 대시보드가 내려가면 다음엔 첫 탭부터 — 칸을 가린 채로 남기지 않는다
+  useEffect(() => () => setVisible(false), [setVisible]);
 
   return (
     <SwipeTabsPanel tabs={TABS} index={index} onIndexChange={onIndexChange} hideTabBar={full} />

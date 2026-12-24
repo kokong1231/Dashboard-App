@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -17,8 +17,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '@/theme';
 import {
+  blockedRects,
   corruptionLevel,
+  isSectionBlocked,
   markVisited,
+  onBlockChange,
   repairSection,
   SectionRect,
   sectionRects,
@@ -511,11 +514,15 @@ const LEVEL_COLOR: Record<DiagLevel, string> = {
 const LEVEL_MARK: Record<DiagLevel, string> = { ok: '✓', warn: '!', err: '✗' };
 const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
+/** 오버레이 좌표의 네모 [왼, 위, 오른, 아래] */
+type Box = [number, number, number, number];
+
 function DiagPanel({
   lines,
   x,
   y,
   originX,
+  covers,
   clk,
   onTap,
   onClose,
@@ -524,6 +531,8 @@ function DiagPanel({
   x: SharedValue<number>;
   y: SharedValue<number>;
   originX: number;
+  /** 덮으면 안 되는 자리 */
+  covers: Box[];
   clk: SharedValue<number>;
   /** 패널을 누를 때마다 — 자동으로 닫히는 시간을 늦춘다 */
   onTap: () => void;
@@ -569,6 +578,12 @@ function DiagPanel({
     if (abs < 6) left += 6 - abs;
     else if (abs + w > SCREEN_W - 6) left -= abs + w - (SCREEN_W - 6);
     const top = Math.max(4, y.value - panelH.value - 10);
+    // 마을 지도에 걸치면 그 왼쪽으로 비켜선다 (패널은 터치를 받는다)
+    for (const c of covers) {
+      if (left + w > c[0] && left < c[2] && top + panelH.value > c[1] && top < c[3]) {
+        left = c[0] - w - 6;
+      }
+    }
     let opacity: number;
     let jitter = 0;
     if (flick.value < 1) {
@@ -890,15 +905,36 @@ function PortRing({ x, y, delay }: { x: number; y: number; delay: number }) {
   return <Animated.View style={[styles.port, { left: x - 30, top: y - 30 }, style]} />;
 }
 
-function TransferFx({ tr }: { tr: Transfer }) {
+/** 접속 링이 다 퍼졌을 때 닿는 거리 */
+const RING_REACH = 50;
+const PACKET_REACH = 10;
+
+const near = (px0: number, py0: number, b: Box, pad: number) =>
+  px0 > b[0] - pad && px0 < b[2] + pad && py0 > b[1] - pad && py0 < b[3] + pad;
+
+/** 전송 경로가 그 자리를 지나가는지 */
+function crosses(tr: Transfer, b: Box) {
+  const steps = Math.ceil(Math.hypot(tr.x1 - tr.x0, tr.y1 - tr.y0) / PACKET_REACH) + 1;
+  for (let i = 0; i <= steps; i++) {
+    const v = i / steps;
+    const cx = tr.x0 + (tr.x1 - tr.x0) * v;
+    const cy = tr.y0 + (tr.y1 - tr.y0) * v;
+    if (near(cx, cy, b, PACKET_REACH)) return true;
+  }
+  return false;
+}
+
+/** 가려진 칸(covers)에 걸치는 조각은 그리지 않는다 */
+function TransferFx({ tr, covers }: { tr: Transfer; covers: Box[] }) {
+  const path = !covers.some(b => crosses(tr, b));
+  const from = !covers.some(b => near(tr.x0, tr.y0, b, RING_REACH));
+  const to = !covers.some(b => near(tr.x1, tr.y1, b, RING_REACH));
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <TransferLink tr={tr} />
-      <PortRing x={tr.x0} y={tr.y0} delay={0} />
-      <PortRing x={tr.x1} y={tr.y1} delay={TRANSFER_MS - 120} />
-      {Array.from({ length: PACKETS }, (_, i) => (
-        <PacketDot key={i} tr={tr} i={i} />
-      ))}
+      {path && <TransferLink tr={tr} />}
+      {from && <PortRing x={tr.x0} y={tr.y0} delay={0} />}
+      {to && <PortRing x={tr.x1} y={tr.y1} delay={TRANSFER_MS - 120} />}
+      {path && Array.from({ length: PACKETS }, (_, i) => <PacketDot key={i} tr={tr} i={i} />)}
     </View>
   );
 }
@@ -968,6 +1004,10 @@ interface Origin {
   y: number;
 }
 
+/** 가려진 칸 둘레에 두는 여유 — 노트북·글리치와 투사 빔·머리 위 말풍선까지 */
+const COVER_PAD = 16;
+const COVER_BUBBLE = 40;
+
 /** 섹션 하단에서 떠 있을 높이와 좌우 범위 (오버레이 좌표) */
 function groundOf(r: SectionRect, o: Origin) {
   return {
@@ -992,6 +1032,9 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const rootRef = useRef<View>(null);
   const originRef = useRef<Origin | null>(null);
   const [ready, setReady] = useState(false);
+  const [origin, setOrigin] = useState<Origin | null>(null);
+  const [covers, setCovers] = useState<SectionRect[]>(blockedRects);
+  useEffect(() => onBlockChange(() => setCovers(blockedRects())), []);
   const [mode, setMode] = useState<Mode>('idle');
   const [bubble, setBubble] = useState<string | null>(null);
   const [diag, setDiag] = useState<{
@@ -1097,6 +1140,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   const measureRoot = () => {
     rootRef.current?.measureInWindow((ox, oy) => {
       originRef.current = { x: ox, y: oy };
+      setOrigin(o => (o && o.x === ox && o.y === oy ? o : { x: ox, y: oy }));
       setReady(true);
     });
   };
@@ -1394,6 +1438,8 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       const g = groundFor(LIVE_LINK_SECTION);
       // 기다리는 사이 연출이 끝났으면(시간 초과) 다음 일로
       if (useCrossLinkStore.getState().phase !== 'summon') return settle();
+      // 마을 탭이 아직 그 칸을 가리고 있으면 첫 탭으로 돌아올 때까지 기다린다
+      if (isSectionBlocked(LIVE_LINK_SECTION)) return later(summon, 200);
       // 마을 전체 화면에서 숨은 거라면 화면이 곧 돌아오므로, 접지 말고 잠깐 뒤에 간다
       if (hiddenRef.current && !useMediaStore.getState().expanded) return later(summon, 500);
       if (!g || hiddenRef.current) {
@@ -1545,6 +1591,11 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       const st = prank().inc;
       const plan = st.plan;
       if (!plan || (st.phase !== 'pranked' && st.phase !== 'leave')) return settle();
+      // 가려진 칸의 장난은 연출 없이 거둔다
+      if (isSectionBlocked(plan.section)) {
+        if (prank().startFix()) prank().fixDone();
+        return settle();
+      }
       const g = groundFor(plan.section);
       const fixHere = () => {
         const ms = prank().startFix();
@@ -1604,6 +1655,54 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
         if (i === 'pranked') request('prankFix');
       }
     });
+
+    // ── 마을 탭이 보이면 그 칸에서 바로 나온다 ──────────────────────────────
+    const evacuate = () => {
+      // 잡고 있는 중이면 놓을 때 가려지지 않은 칸을 고른다
+      if (section == null || !isSectionBlocked(section) || held) return;
+      closeDiagRef.current();
+      const list = sections();
+      const id = list.length ? pick(list)[0] : null;
+      const g = groundFor(id);
+      const spot = g ? { x: rand(g.minX, g.maxX), y: g.y } : null;
+      const jump = () => {
+        section = id;
+        if (!spot) return;
+        pos = spot;
+        x.set(spot.x);
+        y.set(spot.y);
+      };
+
+      if (busy === 'prankOut') {
+        // 장난 원정은 끊지 않고, 돌아올 자리만 옮긴다
+        if (!spot) return;
+        home = spot;
+        const ph = prank().out.phase;
+        if (ph === 'leaving' || ph === 'away') {
+          section = id;
+          return;
+        }
+        if (ph === 'returning') {
+          stopTravel();
+          section = id;
+          return comeBack();
+        }
+        return jump();
+      }
+      const fixing = busy === 'prankFix';
+      halt();
+      jump();
+      // 크로스 매치는 연출이 접히면서 구독 쪽에서 마무리한다
+      if (busy === 'cross') return;
+      if (fixing) {
+        // 가는 중이면 아직 수습 전이라 fixDone 만으론 남는다 (이미 수습 중이면 startFix 는 0)
+        const target = prank().inc.plan?.section;
+        if (target != null && isSectionBlocked(target)) prank().startFix();
+        prank().fixDone();
+      }
+      settle();
+    };
+    const unsubBlock = onBlockChange(evacuate);
 
     // ── 잡아서 옮기기 ────────────────────────────────────────────────────────
 
@@ -1710,6 +1809,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
       if (timer) clearTimeout(timer);
       stopTicker();
       stopPlot();
+      unsubBlock();
       unsubCross();
       unsubPrank();
     };
@@ -1764,9 +1864,38 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
   });
 
   // ── 스타일 ─────────────────────────────────────────────────────────────────
-  const moverStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.value }, { translateY: y.value }],
-  }));
+  // 가려진 칸들의 자리 (오버레이 좌표)
+  const coverBoxes = useMemo(
+    () =>
+      origin
+        ? covers.map((r): Box => {
+            const left = r.x - origin.x;
+            const top = r.y - origin.y;
+            return [left, top, left + r.w, top + r.h];
+          })
+        : [],
+    [covers, origin],
+  );
+  /** 스프라이트의 왼쪽 위가 여기 들면 그 칸에 걸친다 */
+  const spriteBoxes = useMemo(
+    () =>
+      coverBoxes.map(
+        (b): Box => [
+          b[0] - COVER_PAD - SPRITE_W,
+          b[1] - COVER_PAD - SPRITE_H,
+          b[2] + COVER_PAD,
+          b[3] + COVER_BUBBLE,
+        ],
+      ),
+    [coverBoxes],
+  );
+  const moverStyle = useAnimatedStyle(() => {
+    // 날아서 지나갈 때도 마을 위에는 그리지 않는다 — 화면 밖으로 빼야 터치도 가로채지 않는다
+    const covered = spriteBoxes.some(
+      b => x.value > b[0] && x.value < b[2] && y.value > b[1] && y.value < b[3],
+    );
+    return { transform: [{ translateX: x.value }, { translateY: covered ? -10000 : y.value }] };
+  });
   const floatStyle = useAnimatedStyle(() => ({
     transform: [
       { translateY: -bob.value * 4 * (1 - sink.value) + sink.value * 5 },
@@ -1824,12 +1953,16 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
     >
       {ready && !hidden && trail && (
         <View key={trail.key} style={StyleSheet.absoluteFill} pointerEvents="none">
-          {trail.pts.map((pt, i) => (
-            <TrailDot key={i} pt={pt} index={i} progress={tp} />
-          ))}
+          {trail.pts.map((pt, i) =>
+            coverBoxes.some(b => near(pt.x, pt.y, b, 2)) ? null : (
+              <TrailDot key={i} pt={pt} index={i} progress={tp} />
+            ),
+          )}
         </View>
       )}
-      {ready && !hidden && transfer && <TransferFx key={transfer.key} tr={transfer} />}
+      {ready && !hidden && transfer && (
+        <TransferFx key={transfer.key} tr={transfer} covers={coverBoxes} />
+      )}
       {ready && !hidden && diag && (
         <DiagPanel
           key={diag.key}
@@ -1837,6 +1970,7 @@ function HoloCritter({ hidden = false }: { hidden?: boolean }) {
           x={x}
           y={y}
           originX={diag.ox}
+          covers={coverBoxes}
           clk={clk}
           onTap={() => extendDiagRef.current()}
           onClose={() => closeDiagRef.current()}

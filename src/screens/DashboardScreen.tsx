@@ -90,6 +90,8 @@ export default function DashboardScreen() {
   const expanded         = useMediaStore(s => s.expanded);
   // 마을 전체 화면은 같은 방식으로 오른쪽 위 패널만 남긴다
   const villageFull = useVillageStore(s => s.full);
+  // 마을 탭이 보이는 동안엔 지도 위로 치지직·장난이 덮이지 않게 한다
+  const villageVisible = useVillageStore(s => s.visible);
 
   // 화면을 다섯 손가락으로 터치하면 미디어 음소거 전환 (한 번의 터치 동작에 한 번만)
   const toggleMute = useMediaStore(s => s.toggleMute);
@@ -197,7 +199,7 @@ export default function DashboardScreen() {
             style={[styles.colRight, expanded && styles.hidden, villageFull && styles.colFull]}
           >
             <View style={styles.rightStack}>
-              <GlitchView style={styles.newsArea} seed={5} hidden={villageFull}>
+              <GlitchView style={styles.newsArea} seed={5} hidden={villageFull || villageVisible}>
                 <NewsWidget />
               </GlitchView>
               <GlitchView style={[styles.sysArea, villageFull && styles.hidden]} seed={6}>

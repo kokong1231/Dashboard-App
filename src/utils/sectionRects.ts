@@ -10,6 +10,47 @@ export interface SectionRect {
 
 export const sectionRects = new Map<number, SectionRect>();
 
+// ── 가려진 섹션 ──────────────────────────────────────────────────────────────
+// 마을 지도가 떠 있는 섹션은 목록에서 빼 둔다 — 캐릭터·장난·글리치가 숨은 섹션처럼 건너뛴다.
+// 빼 둔 동안 잰 위치는 따로 들고 있다가, 풀 때 돌려놓는다.
+const blocked = new Map<number, SectionRect | null>();
+const blockListeners = new Set<() => void>();
+const notifyBlock = () => blockListeners.forEach(fn => fn());
+
+/** 섹션 위치 등록(null 이면 해제) */
+export function setSectionRect(id: number, rect: SectionRect | null) {
+  if (blocked.has(id)) {
+    blocked.set(id, rect);
+    notifyBlock();
+  } else if (rect) sectionRects.set(id, rect);
+  else sectionRects.delete(id);
+}
+
+export function blockSection(id: number, on: boolean) {
+  if (on === blocked.has(id)) return;
+  if (on) {
+    blocked.set(id, sectionRects.get(id) ?? null);
+    sectionRects.delete(id);
+  } else {
+    const rect = blocked.get(id);
+    blocked.delete(id);
+    if (rect) sectionRects.set(id, rect);
+  }
+  notifyBlock();
+}
+
+export const isSectionBlocked = (id: number) => blocked.has(id);
+
+/** 가려진 섹션들이 차지한 자리 (window 좌표) */
+export const blockedRects = () => [...blocked.values()].filter((r): r is SectionRect => r !== null);
+
+export function onBlockChange(fn: () => void) {
+  blockListeners.add(fn);
+  return () => {
+    blockListeners.delete(fn);
+  };
+}
+
 // ── 신호 오염 ───────────────────────────────────────────────────────────────
 // 후드 캐릭터가 한동안 들르지 않은 섹션은 신호가 오염돼 치지직이 점점 심해지고,
 // 와서 노트북으로 패치하면 정상으로 돌아온다.

@@ -33,10 +33,21 @@ test('탭 구성, 보이는 탭 알림, 전체 화면, 교차 매칭 시 첫 탭
   act(() => useCrossLinkStore.setState({ phase: 'summon' }));
   expect(props(r).index).toBe(0);
   expect(useVillageStore.getState().full).toBe(false);
-  act(() => props(r).onIndexChange(0));
+  // 탭이 넘어가기를 기다리지 않고 칸을 바로 푼다 — 펫이 그 칸으로 와야 한다
   expect(useVillageStore.getState().visible).toBe(false);
+  act(() => props(r).onIndexChange(0));
 
   // 연출이 끝나도 마을로 끌고 가지 않는다
   act(() => useCrossLinkStore.setState({ phase: 'idle' }));
   expect(props(r).index).toBe(0);
+});
+
+test('대시보드가 내려가면 마을 표시도 풀린다', () => {
+  let r!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    r = ReactTestRenderer.create(<NewsWidget />);
+  });
+  act(() => props(r).onIndexChange(1));
+  act(() => r.unmount());
+  expect(useVillageStore.getState().visible).toBe(false);
 });

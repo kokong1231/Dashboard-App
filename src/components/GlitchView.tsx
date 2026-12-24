@@ -13,7 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '@/theme';
 import PrankSection from './PrankFx';
-import { corruptionLevel, onRepair, sectionRects, Tier, tierOf } from '@/utils/sectionRects';
+import { corruptionLevel, onRepair, setSectionRect, Tier, tierOf } from '@/utils/sectionRects';
 import { startAmbient } from '@/utils/ambient';
 
 // 512px 타일(@2x → 256dp). 대부분 투명하고 밝은/어두운 입자와 가로 긁힘이 섞여 있다.
@@ -65,7 +65,7 @@ interface GlitchViewProps {
   style?: StyleProp<ViewStyle>;
   /** 섹션마다 다른 값을 주면 주기·위상이 어긋나 동시에 튀지 않는다. 캐릭터 이동 대상 식별자로도 쓴다. */
   seed?: number;
-  /** 흔들림·노이즈·장난 덮개를 끈다 (전체 화면). 내용물은 다시 마운트되지 않는다. */
+  /** 흔들림·노이즈·오염 경고·장난 덮개를 끈다 (마을 탭). 내용물은 다시 마운트되지 않는다. */
   hidden?: boolean;
 }
 
@@ -109,11 +109,10 @@ function GlitchView({ children, style, seed = 0, hidden = false }: GlitchViewPro
   const measure = useCallback(() => {
     measureRef.current?.measureInWindow((x, y, w, h) => {
       // 숨겨진(전체화면 모드) 섹션은 크기가 0 이라 대상에서 빠진다
-      if (w > 60 && h > 60) sectionRects.set(seed, { x, y, w, h });
-      else sectionRects.delete(seed);
+      setSectionRect(seed, w > 60 && h > 60 ? { x, y, w, h } : null);
     });
   }, [seed]);
-  useEffect(() => () => void sectionRects.delete(seed), [seed]);
+  useEffect(() => () => setSectionRect(seed, null), [seed]);
 
   // ── 버스트 루프 ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -142,16 +141,18 @@ function GlitchView({ children, style, seed = 0, hidden = false }: GlitchViewPro
   useEffect(() => {
     const tick = () => {
       if (repairRef.current) return;
-      const next = tierOf(corruptionLevel(seed));
+      // 가려진 동안엔 정상으로 둔다 — 다시 보일 때 옛 경고가 잠깐 비치지 않게
+      const next = hidden ? 0 : tierOf(corruptionLevel(seed));
       if (next === tierRef.current) return;
       const rising = next > tierRef.current;
       tierRef.current = next;
       setTier(next);
       if (rising) kickRef.current();
     };
+    if (hidden) tick();
     const id = setInterval(tick, 2000);
     return () => clearInterval(id);
-  }, [seed]);
+  }, [seed, hidden]);
 
   // 단계가 바뀌면 세기와 테두리 깜빡임 속도를 맞춘다
   useEffect(() => {
