@@ -66,6 +66,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => r.unmount());
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -150,15 +151,21 @@ test('ready 전에 온 날씨는 ready 후 마지막 값만 한 번 주입', () 
   expect(sentOf('layout')).toEqual([{ type: 'layout', value: 'compact' }]);
 });
 
-test('날씨가 없으면 weather 는 보내지 않고, 일출·일몰이 없어도 보냄', () => {
+test('온도·코드·일출·일몰 중 하나라도 없으면 weather 를 보내지 않음', () => {
   render();
   ready();
-  expect(sentOf('weather')).toEqual([]);
   const data = weather(5);
-  act(() => useWeatherStore.setState({ data: { ...data, daily: {} as WeatherData['daily'] } }));
-  expect(sentOf('weather')).toEqual([
-    { type: 'weather', temp: 5, code: 3, city: 'GWANGJU', lat: 35.16, lon: 126.85 },
-  ]);
+  const { sunrise, sunset } = data.daily;
+  for (const partial of [
+    { ...data, daily: {} },
+    { ...data, daily: { sunrise } },
+    { ...data, daily: { sunset } },
+    { ...data, current: { weather_code: 3 } },
+    { ...data, current: { temperature_2m: 5 } },
+  ]) {
+    act(() => useWeatherStore.setState({ data: partial as unknown as WeatherData }));
+  }
+  expect(sentOf('weather')).toEqual([]);
 });
 
 test('두 번째 ready 에 마지막 값을 다시 보냄', () => {
@@ -300,4 +307,151 @@ test('불러오기 실패 → 안내와 다시 시도, 전체 화면 해제', ()
   expect(texts()).not.toContain('마을에 연결하지 못했어요');
   act(() => web().onHttpError({ nativeEvent: { statusCode: 502, description: 'Bad Gateway' } }));
   expect(texts()).toContain('HTTP 502 Bad Gateway');
+});
+
+test('탭이 안 보일 때 온 fullscreen:true 는 무시하고, false 는 언제나 받음', () => {
+  render();
+  ready();
+  act(() => useVillageStore.getState().setVisible(false));
+  post({ type: 'fullscreen', value: true });
+  expect(useVillageStore.getState().full).toBe(false);
+  act(() => useVillageStore.getState().setFull(true));
+  post({ type: 'fullscreen', value: false });
+  expect(useVillageStore.getState().full).toBe(false);
+});
+
+// ── 새로 고침 ────────────────────────────────────────────────────────────────
+const HOUR = 60 * 60 * 1000;
+const ERROR_TITLE = '마을에 연결하지 못했어요';
+const pass = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
+const show = (v: boolean) => act(() => useVillageStore.getState().setVisible(v));
+const renderTimed = () => {
+  jest.useFakeTimers();
+  render();
+};
+
+test('6시간 넘은 페이지는 탭이 다시 보일 때 새로 만듦', () => {
+  renderTimed();
+  ready();
+  show(false);
+  pass(6 * HOUR);
+  show(true);
+  expect(mounted).toHaveBeenCalledTimes(1);
+  show(false);
+  pass(1);
+  expect(mounted).toHaveBeenCalledTimes(1);
+  show(true);
+  expect(mounted).toHaveBeenCalledTimes(2);
+  // 새 페이지의 ready 를 기다렸다가 마지막 값을 다시 보낸다
+  injectJavaScript.mockClear();
+  act(() => useWeatherStore.setState({ data: weather(3) }));
+  expect(injectJavaScript).not.toHaveBeenCalled();
+  ready();
+  expect(sentOf('visible')).toEqual([{ type: 'visible', value: true }]);
+  // 나이는 새로 만든 때부터 다시 센다
+  show(false);
+  pass(HOUR);
+  show(true);
+  expect(mounted).toHaveBeenCalledTimes(2);
+});
+
+test('앱이 백그라운드에서 돌아올 때도 오래된 페이지를 새로 만듦', () => {
+  renderTimed();
+  ready();
+  act(() => appStateListeners.forEach(f => f('background')));
+  pass(7 * HOUR);
+  act(() => appStateListeners.forEach(f => f('active')));
+  expect(mounted).toHaveBeenCalledTimes(2);
+});
+
+test('ready 가 없고 20초가 지났으면 다시 보일 때 새로 만듦', () => {
+  useVillageStore.setState({ visible: false });
+  renderTimed();
+  pass(19_999);
+  show(true);
+  expect(mounted).toHaveBeenCalledTimes(1);
+  show(false);
+  pass(1);
+  expect(texts()).not.toContain(ERROR_TITLE);
+  show(true);
+  expect(mounted).toHaveBeenCalledTimes(2);
+  expect(texts()).not.toContain(ERROR_TITLE);
+});
+
+test('ready 를 받은 새 페이지는 다시 보여도 그대로', () => {
+  renderTimed();
+  ready();
+  show(false);
+  pass(HOUR);
+  show(true);
+  expect(mounted).toHaveBeenCalledTimes(1);
+  pass(HOUR);
+  expect(texts()).not.toContain(ERROR_TITLE);
+});
+
+test('오류 안내가 떠 있으면 다시 보일 때 새로 만듦', () => {
+  renderTimed();
+  ready();
+  act(() => web().onError({ nativeEvent: { description: 'net::ERR_FAILED' } }));
+  show(false);
+  show(true);
+  expect(mounted).toHaveBeenCalledTimes(2);
+  expect(texts()).not.toContain(ERROR_TITLE);
+});
+
+test('반복 종료로 내려 둔 WebView 도 다시 보이면 새로 만듦', () => {
+  renderTimed();
+  for (let i = 0; i < 4; i++) crash();
+  expect(r.root.findAllByType(WebView)).toHaveLength(0);
+  show(false);
+  show(true);
+  expect(r.root.findAllByType(WebView)).toHaveLength(1);
+  expect(texts()).not.toContain(ERROR_TITLE);
+});
+
+test('보이는 동안과 전체 화면에서는 새로 만들지 않음', () => {
+  renderTimed();
+  ready();
+  pass(12 * HOUR);
+  act(() => web().onError({ nativeEvent: { description: 'x' } }));
+  expect(mounted).toHaveBeenCalledTimes(1);
+  act(() => useVillageStore.getState().setFull(true));
+  act(() => appStateListeners.forEach(f => f('background')));
+  act(() => appStateListeners.forEach(f => f('active')));
+  expect(mounted).toHaveBeenCalledTimes(1);
+});
+
+test('보이는 채로 20초 동안 ready 가 없으면 안내, 늦게 온 ready 는 안내를 지움', () => {
+  renderTimed();
+  pass(19_999);
+  expect(texts()).not.toContain(ERROR_TITLE);
+  pass(1);
+  expect(texts()).toContain(ERROR_TITLE);
+  expect(texts()).toContain('다시 시도');
+  expect(mounted).toHaveBeenCalledTimes(1);
+  ready();
+  expect(texts()).not.toContain(ERROR_TITLE);
+  expect(mounted).toHaveBeenCalledTimes(1);
+});
+
+test('안내의 다시 시도로 새로 만든 페이지도 20초를 다시 셈', () => {
+  renderTimed();
+  pass(20_000);
+  retry();
+  expect(mounted).toHaveBeenCalledTimes(2);
+  expect(texts()).not.toContain(ERROR_TITLE);
+  pass(19_999);
+  expect(texts()).not.toContain(ERROR_TITLE);
+  pass(1);
+  expect(texts()).toContain(ERROR_TITLE);
+});
+
+test('안 보이는 동안에는 20초 안내를 띄우지 않고, 늦은 ready 는 불러오기 오류를 지우지 않음', () => {
+  useVillageStore.setState({ visible: false });
+  renderTimed();
+  pass(HOUR);
+  expect(texts()).not.toContain(ERROR_TITLE);
+  act(() => web().onError({ nativeEvent: { description: 'net::ERR_FAILED' } }));
+  ready();
+  expect(texts()).toContain('net::ERR_FAILED');
 });

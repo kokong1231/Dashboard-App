@@ -19,13 +19,19 @@ const SOURCE = {
 const CRASH_WINDOW_MS = 60_000;
 const CRASH_LIMIT = 3;
 
+// 늘 켜 두는 태블릿이라, 서버를 새로 배포해도 옛 페이지가 계속 돈다 — 이보다 오래되면 다시 볼 때 새로 만든다
+const STALE_PAGE_MS = 6 * 60 * 60 * 1000;
+// 모듈·CSS 만 실패하면 오류 이벤트 없이 빈 화면으로 남는다 — 이 안에 ready 가 없으면 실패로 본다
+const READY_TIMEOUT_MS = 20_000;
+const READY_TIMEOUT_REASON = '페이지가 응답하지 않아요';
+
 type OutMessage =
   | {
       type: 'weather';
       temp: number;
       code: number;
-      sunrise?: string;
-      sunset?: string;
+      sunrise: string;
+      sunset: string;
       city: string;
       lat: number;
       lon: number;
@@ -36,13 +42,18 @@ type OutMessage =
 function weatherMessage(data: WeatherData | null): OutMessage | null {
   const temp = data?.current?.temperature_2m;
   const code = data?.current?.weather_code;
-  if (!data || typeof temp !== 'number' || typeof code !== 'number') return null;
+  const sunrise = data?.daily?.sunrise?.[0];
+  const sunset = data?.daily?.sunset?.[0];
+  // 페이지는 하나라도 빠진 날씨를 통째로 버린다
+  if (!data || typeof temp !== 'number' || typeof code !== 'number' || !sunrise || !sunset) {
+    return null;
+  }
   return {
     type: 'weather',
     temp,
     code,
-    sunrise: data.daily?.sunrise?.[0],
-    sunset: data.daily?.sunset?.[0],
+    sunrise,
+    sunset,
     city: data.location.city,
     lat: data.location.latitude,
     lon: data.location.longitude,
@@ -107,6 +118,52 @@ function VillageTab() {
     return () => sub.remove();
   }, []);
 
+  // ── 새로 고침 ──────────────────────────────────────────────────────────────
+  /** 지금 WebView 를 만든 시각 */
+  const mountedAt = useRef(0);
+  useEffect(() => {
+    mountedAt.current = Date.now();
+  }, []);
+
+  // 새 WebView 의 페이지가 ready 를 알릴 때까지는 모아 두기만 한다.
+  // onLoadStart 는 # 이동·pushState 에도 불려서(그때는 ready 가 다시 오지 않는다) 쓰지 않는다
+  const remount = useCallback(() => {
+    ready.current = false;
+    mountedAt.current = Date.now();
+    setGeneration(g => g + 1);
+  }, []);
+
+  const retry = useCallback(() => {
+    crashes.current = [];
+    setDead(false);
+    setError(null);
+    remount();
+  }, [remount]);
+
+  // 화면을 보고 있는 동안에는 갈아 끼우지 않고, 다시 보이게 되는 순간에만 새로 만든다
+  const wasVisible = useRef(visible);
+  useEffect(() => {
+    const shown = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    if (!shown || useVillageStore.getState().full) return;
+    const age = Date.now() - mountedAt.current;
+    if (error !== null || age > STALE_PAGE_MS || (!ready.current && age >= READY_TIMEOUT_MS)) {
+      retry();
+    }
+  }, [visible, error, retry]);
+
+  // 위 효과보다 뒤에 있어야 한다 — 방금 새로 만든 시각부터 잰다
+  useEffect(() => {
+    if (!visible || ready.current) return;
+    const timer = setTimeout(() => {
+      if (ready.current) return;
+      // 이미 떠 있는 오류 안내는 덮지 않는다
+      setError(e => e ?? READY_TIMEOUT_REASON);
+      setFull(false);
+    }, mountedAt.current + READY_TIMEOUT_MS - Date.now());
+    return () => clearTimeout(timer);
+  }, [visible, generation, setFull]);
+
   // ── 전체 화면 해제 ─────────────────────────────────────────────────────────
   useEffect(() => {
     if (!full) return;
@@ -121,25 +178,14 @@ function VillageTab() {
   // ── 페이지 → RN ────────────────────────────────────────────────────────────
   const onMessage = (e: WebViewMessageEvent) => {
     const msg = parseMessage(e.nativeEvent.data);
-    if (msg?.type === 'fullscreen' && typeof msg.value === 'boolean') setFull(msg.value);
-    else if (msg?.type === 'ready') {
+    if (msg?.type === 'fullscreen' && typeof msg.value === 'boolean') {
+      // 탭을 벗어나는 순간의 터치가 늦게 오면 탭 바 없는 전체 화면이 남는다
+      if (!msg.value || useVillageStore.getState().visible) setFull(msg.value);
+    } else if (msg?.type === 'ready') {
       ready.current = true;
+      setError(e => (e === READY_TIMEOUT_REASON ? null : e));
       Object.values(latest.current).forEach(inject);
     }
-  };
-
-  // 새 WebView 의 페이지가 ready 를 알릴 때까지는 모아 두기만 한다.
-  // onLoadStart 는 # 이동·pushState 에도 불려서(그때는 ready 가 다시 오지 않는다) 쓰지 않는다
-  const remount = () => {
-    ready.current = false;
-    setGeneration(g => g + 1);
-  };
-
-  const retry = () => {
-    crashes.current = [];
-    setDead(false);
-    setError(null);
-    remount();
   };
 
   // 태블릿을 오래 켜 두면 안드로이드가 렌더러를 종료할 수 있다 — 그대로 두면 빈 화면
