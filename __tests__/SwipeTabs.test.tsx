@@ -53,9 +53,9 @@ async function press(tree: Tree, i: number) {
 
 async function swipeTo(tree: Tree, x: number) {
   await ReactTestRenderer.act(() => {
-    tree.root
-      .findByType(ScrollView)
-      .props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x, y: 0 } } });
+    const pager = tree.root.findByType(ScrollView);
+    pager.props.onScrollBeginDrag();
+    pager.props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x, y: 0 } } });
   });
 }
 
@@ -147,4 +147,19 @@ test('상위가 display:none 이라 0 크기가 와도 페이지를 내리지 �
 
   expect(JSON.stringify(tree.toJSON())).toContain('둘째 화면');
   expect(offsetX(tree)).toBe(300);
+});
+
+test('가로 제스처를 쓰는 탭에는 앞 탭으로 가는 손잡이가 생기고, 탭 줄을 숨기면 없어진다', async () => {
+  const capture: SwipeTab[] = [TABS[0], { ...TABS[1], capturesHorizontalGestures: true }];
+  const edges = (t: Tree) =>
+    t.root
+      .findAll(n => typeof n.props.testID === 'string' && typeof n.type === 'string')
+      .map(n => n.props.testID);
+  const tree = await render(<SwipeTabs tabs={capture} index={0} />);
+  await layout(tree);
+  expect(edges(tree)).toEqual([]);
+  await update(tree, <SwipeTabs tabs={capture} index={1} />);
+  expect(edges(tree)).toEqual(['swipe-edge-prev']);
+  await update(tree, <SwipeTabs tabs={capture} index={1} hideTabBar />);
+  expect(edges(tree)).toEqual([]);
 });

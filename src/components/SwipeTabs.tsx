@@ -96,9 +96,17 @@ export default function SwipeTabs({
     if (w !== size.w || h !== size.h) setSize({ w, h });
   };
 
+  // 손으로 페이지를 끌었을 때만 스크롤 위치로 탭을 정한다. 탭·밀기로 옮기는 중에 끊긴
+  // 스크롤이 옛 위치를 알려 와도, 방금 고른 탭을 되돌리지 않고 그 탭 자리로 다시 맞춘다.
+  const dragging = useRef(false);
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (size.w <= 0) return;
     const next = Math.round(e.nativeEvent.contentOffset.x / size.w);
+    if (!dragging.current) {
+      if (next !== index) scrollRef.current?.scrollTo({ x: index * size.w, animated: false });
+      return;
+    }
+    dragging.current = false;
     if (next !== index) goTo(next, false);
   };
 
@@ -123,6 +131,10 @@ export default function SwipeTabs({
       },
     }),
   );
+
+  // 가로 제스처를 쓰는 탭(WebView)에서도 옆 탭으로 넘어갈 수 있게, 보이지 않는 가장자리 띠를 둔다.
+  // 띠에서 시작해 옆으로 밀면(탭 줄과 같은 제스처) 옆 탭으로 간다.
+  const edgeHandles = !hideTabBar && !!tabs[index]?.capturesHorizontalGestures;
 
   return (
     <View style={styles.root}>
@@ -155,6 +167,9 @@ export default function SwipeTabs({
             pagingEnabled
             scrollEnabled={!tabs[index]?.capturesHorizontalGestures}
             showsHorizontalScrollIndicator={false}
+            onScrollBeginDrag={() => {
+              dragging.current = true;
+            }}
             onMomentumScrollEnd={onMomentumEnd}
             contentOffset={{ x: index * size.w, y: 0 }}
             // 폭이 바뀌면(미디어 전체화면 전환 등) 현재 탭 위치로 다시 맞춘다
@@ -169,6 +184,26 @@ export default function SwipeTabs({
               </View>
             ))}
           </ScrollView>
+        )}
+        {edgeHandles && index > 0 && (
+          <View
+            testID="swipe-edge-prev"
+            collapsable={false}
+            style={[styles.edge, styles.edgePrev]}
+            {...barPan.panHandlers}
+          >
+            <TouchableOpacity style={styles.edgeTouch} activeOpacity={1} />
+          </View>
+        )}
+        {edgeHandles && index < tabs.length - 1 && (
+          <View
+            testID="swipe-edge-next"
+            collapsable={false}
+            style={[styles.edge, styles.edgeNext]}
+            {...barPan.panHandlers}
+          >
+            <TouchableOpacity style={styles.edgeTouch} activeOpacity={1} />
+          </View>
         )}
       </View>
     </View>
@@ -213,4 +248,13 @@ const styles = StyleSheet.create({
   },
   segTextActive: { color: COLORS.textOnPrimary },
   pager: { flex: 1 },
+  edge: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 36,
+  },
+  edgeTouch: { flex: 1 },
+  edgePrev: { left: 0 },
+  edgeNext: { right: 0 },
 });
