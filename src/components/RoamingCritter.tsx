@@ -1376,7 +1376,12 @@ function RoamingCritter({ hidden = false }: { hidden?: boolean }) {
       jump();
       // 크로스 매치는 연출이 접히면서 구독 쪽에서 마무리한다
       if (busy === 'cross') return;
-      if (fixing) prank().fixDone();
+      if (fixing) {
+        // 가는 중이면 아직 수습 전이라 fixDone 만으론 남는다 (이미 수습 중이면 startFix 는 0)
+        const target = prank().inc.plan?.section;
+        if (target != null && isSectionBlocked(target)) prank().startFix();
+        prank().fixDone();
+      }
       settle();
     };
     const unsubBlock = onBlockChange(evacuate);

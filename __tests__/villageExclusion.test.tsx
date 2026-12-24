@@ -222,3 +222,33 @@ test('마을 탭에서 교차 매칭이 시작되면 탭이 돌아온 뒤 4번 �
   tick(5000);
   expect(['arrive', 'talk']).toContain(useCrossLinkStore.getState().phase);
 });
+
+test('4번 칸으로 가던 길에 마을을 열어도 장난은 수습된 것으로 끝난다', () => {
+  // 실제 스토어처럼 단계를 따른다: 수습 시작 전의 fixDone 은 무시
+  const phaseIs = (phase: string) => {
+    const { inc } = usePrankStore.getState();
+    usePrankStore.setState({ inc: { ...inc, phase } as never });
+  };
+  usePrankStore.setState({
+    startFix: jest.fn(() => {
+      if (usePrankStore.getState().inc.phase !== 'pranked') return 0;
+      phaseIs('fixing');
+      return 1000;
+    }),
+    fixDone: jest.fn(() => {
+      if (usePrankStore.getState().inc.phase === 'fixing') phaseIs('idle');
+    }),
+  });
+  startCritter();
+  tick(2300);
+  act(() =>
+    usePrankStore.setState({
+      inc: { phase: 'pranked', key: 3, plan: { section: 4, victimLines: ['!'] } } as never,
+    }),
+  );
+  // 아직 날아가는 중 — 수습 전
+  expect(usePrankStore.getState().inc.phase).toBe('pranked');
+  show(true);
+  expect(usePrankStore.getState().inc.phase).toBe('idle');
+  act(() => usePrankStore.setState({ inc: { phase: 'idle', plan: null } as never }));
+});
