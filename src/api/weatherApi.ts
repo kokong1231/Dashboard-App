@@ -130,6 +130,8 @@ export async function fetchWeather(): Promise<WeatherData> {
       'temperature_2m_max',
       'temperature_2m_min',
       'precipitation_probability_max',
+      'sunrise',
+      'sunset',
     ].join(','),
     forecast_days: '7',
     wind_speed_unit: 'kmh',
@@ -164,6 +166,8 @@ export async function fetchWeather(): Promise<WeatherData> {
     temperature_2m_min: raw.daily.temperature_2m_min,
     weather_code: raw.daily.weather_code,
     precipitation_probability_max: raw.daily.precipitation_probability_max,
+    sunrise: raw.daily.sunrise,
+    sunset: raw.daily.sunset,
   };
 
   // If timezone was 'auto', update from Open-Meteo response
