@@ -31,19 +31,32 @@ const SWIPE_THRESHOLD = 30;
 export default function SwipeTabs({
   tabs,
   initialIndex = 0,
+  index: requestedIndex,
+  onIndexChange,
+  hideTabBar = false,
 }: {
   tabs: SwipeTab[];
   initialIndex?: number;
+  /** 값이 바뀔 때 그 탭으로 이동. 그 뒤의 조작은 막지 않는다 */
+  index?: number;
+  /** 현재 탭이 바뀔 때마다 한 번 (처음 마운트는 제외) */
+  onIndexChange?: (index: number) => void;
+  hideTabBar?: boolean;
 }) {
+  const clamp = (i: number) => Math.max(0, Math.min(tabs.length - 1, i));
+  // 처음부터 요청한 탭에서 시작한다 (이동 애니메이션·알림 없음)
+  const [startIndex] = useState(() =>
+    typeof requestedIndex === 'number' ? clamp(requestedIndex) : initialIndex,
+  );
   const scrollRef = useRef<ScrollView>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [barW, setBarW] = useState(0);
-  const [index, setIndex] = useState(initialIndex);
+  const [index, setIndex] = useState(startIndex);
   const [mounted, setMounted] = useState<Set<number>>(
-    () => new Set(tabs.map((t, i) => (!t.lazy || i === initialIndex ? i : -1)).filter(i => i >= 0)),
+    () => new Set(tabs.map((t, i) => (!t.lazy || i === startIndex ? i : -1)).filter(i => i >= 0)),
   );
 
-  const pill = useSharedValue(initialIndex);
+  const pill = useSharedValue(startIndex);
   useEffect(() => {
     pill.value = withSpring(index, { damping: 18, stiffness: 180 });
   }, [index, pill]);
@@ -52,6 +65,13 @@ export default function SwipeTabs({
     width: segW,
     transform: [{ translateX: pill.value * segW }],
   }));
+
+  const reported = useRef(index);
+  useEffect(() => {
+    if (reported.current === index) return;
+    reported.current = index;
+    onIndexChange?.(index);
+  }, [index, onIndexChange]);
 
   const goTo = useCallback(
     (next: number, animated = true) => {
@@ -87,6 +107,9 @@ export default function SwipeTabs({
     indexRef.current = index;
     goToRef.current = goTo;
   }, [index, goTo]);
+  useEffect(() => {
+    if (typeof requestedIndex === 'number') goToRef.current(requestedIndex);
+  }, [requestedIndex]);
   // eslint-disable-next-line react-hooks/refs -- 핸들러는 렌더가 아니라 제스처 시점에만 ref 를 읽는다
   const [barPan] = useState(() =>
     PanResponder.create({
@@ -101,24 +124,26 @@ export default function SwipeTabs({
 
   return (
     <View style={styles.root}>
-      <View
-        style={styles.bar}
-        onLayout={e => setBarW(e.nativeEvent.layout.width)}
-        {...barPan.panHandlers}
-      >
-        {segW > 0 && <Animated.View style={[styles.pill, pillStyle]} />}
-        {tabs.map((t, i) => (
-          <TouchableOpacity
-            key={t.key}
-            style={styles.seg}
-            onPress={() => goTo(i)}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.segText, i === index && styles.segTextActive]}>{t.label}</Text>
-            {t.Badge ? <t.Badge /> : null}
-          </TouchableOpacity>
-        ))}
-      </View>
+      {!hideTabBar && (
+        <View
+          style={styles.bar}
+          onLayout={e => setBarW(e.nativeEvent.layout.width)}
+          {...barPan.panHandlers}
+        >
+          {segW > 0 && <Animated.View style={[styles.pill, pillStyle]} />}
+          {tabs.map((t, i) => (
+            <TouchableOpacity
+              key={t.key}
+              style={styles.seg}
+              onPress={() => goTo(i)}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.segText, i === index && styles.segTextActive]}>{t.label}</Text>
+              {t.Badge ? <t.Badge /> : null}
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
 
       <View style={styles.pager} onLayout={onLayout}>
         {size.w > 0 && (
