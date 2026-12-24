@@ -58,6 +58,9 @@ export default function NewsWidget() {
     (i: number) => {
       setIndex(i);
       setVisible(i === VILLAGE_INDEX);
+      // 교차 매칭 연출 중에 마을을 열면 지도를 덮지 않게 바로 완성본으로
+      const cross = useCrossLinkStore.getState();
+      if (i === VILLAGE_INDEX && cross.phase !== 'idle') cross.abort();
     },
     [setVisible],
   );

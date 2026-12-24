@@ -51,3 +51,29 @@ test('대시보드가 내려가면 마을 표시도 풀린다', () => {
   act(() => r.unmount());
   expect(useVillageStore.getState().visible).toBe(false);
 });
+
+test('교차 매칭 중에 마을을 열면 연출을 끝내고, 라이브 링크로 돌아가는 건 건드리지 않는다', () => {
+  jest.useFakeTimers();
+  let r!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    r = ReactTestRenderer.create(<NewsWidget />);
+  });
+  const cross = () => useCrossLinkStore.getState();
+  act(() => cross().start('둘은 잘 맞아요'));
+  act(() => props(r).onIndexChange(0));
+  expect(cross().phase).toBe('summon');
+  act(() => cross().hostReady({ x: 0, y: 0 }, { x: 80, y: 0 }));
+  act(() => void jest.advanceTimersByTime(2000));
+  expect(cross().phase).toBe('talk');
+
+  act(() => props(r).onIndexChange(1));
+  expect(cross()).toMatchObject({ phase: 'idle', line: null, host: null, guest: null });
+  expect(cross().shown).toBe(cross().text.length);
+  expect(useVillageStore.getState().visible).toBe(true);
+  // 남은 타이머가 연출을 되살리지 않는다
+  act(() => void jest.advanceTimersByTime(60_000));
+  expect(cross().phase).toBe('idle');
+  expect(props(r).index).toBe(1);
+  act(() => r.unmount());
+  jest.useRealTimers();
+});
