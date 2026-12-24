@@ -13,7 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { COLORS, FONTS } from '@/theme';
 import PrankSection from './PrankFx';
-import { corruptionLevel, onRepair, sectionRects, Tier, tierOf } from '@/utils/sectionRects';
+import { corruptionLevel, onRepair, setSectionRect, Tier, tierOf } from '@/utils/sectionRects';
 import { startAmbient } from '@/utils/ambient';
 
 // 512px 타일(@2x → 256dp). 대부분 투명하고 밝은/어두운 입자와 가로 긁힘이 섞여 있다.
@@ -65,6 +65,8 @@ interface GlitchViewProps {
   style?: StyleProp<ViewStyle>;
   /** 섹션마다 다른 값을 주면 주기·위상이 어긋나 동시에 튀지 않는다. 캐릭터 이동 대상 식별자로도 쓴다. */
   seed?: number;
+  /** 흔들림·노이즈·오염 경고·장난 덮개를 끈다 (마을 탭). 내용물은 다시 마운트되지 않는다. */
+  hidden?: boolean;
 }
 
 /** 프레임 번호 k와 salt로 만드는 결정적 난수 (0~1) */
@@ -82,7 +84,7 @@ function rand(k: number, salt: number): number {
  *  경고(호박색) → 주의(주황) → 위험(빨강) 으로 치지직이 점점 잦고 세지며,
  *  테두리·배지가 단계 색으로 깜빡인다. 캐릭터가 와서 패치하면 정상으로 돌아온다.
  */
-function GlitchView({ children, style, seed = 0 }: GlitchViewProps) {
+function GlitchView({ children, style, seed = 0, hidden = false }: GlitchViewProps) {
   const [height, setHeight] = useState(0);
   const [tier, setTier] = useState<Tier>(0);
   const [repairing, setRepairing] = useState(false);
@@ -98,16 +100,19 @@ function GlitchView({ children, style, seed = 0 }: GlitchViewProps) {
   const power = useSharedValue(1);
   const pulse = useSharedValue(0);
   const prog = useSharedValue(0);
+  const quiet = useSharedValue(hidden);
+  useEffect(() => {
+    quiet.set(hidden);
+  }, [quiet, hidden]);
 
   // ── 캐릭터 이동 대상 등록 ───────────────────────────────────────────────────
   const measure = useCallback(() => {
     measureRef.current?.measureInWindow((x, y, w, h) => {
       // 숨겨진(전체화면 모드) 섹션은 크기가 0 이라 대상에서 빠진다
-      if (w > 60 && h > 60) sectionRects.set(seed, { x, y, w, h });
-      else sectionRects.delete(seed);
+      setSectionRect(seed, w > 60 && h > 60 ? { x, y, w, h } : null);
     });
   }, [seed]);
-  useEffect(() => () => void sectionRects.delete(seed), [seed]);
+  useEffect(() => () => setSectionRect(seed, null), [seed]);
 
   // ── 버스트 루프 ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -136,16 +141,18 @@ function GlitchView({ children, style, seed = 0 }: GlitchViewProps) {
   useEffect(() => {
     const tick = () => {
       if (repairRef.current) return;
-      const next = tierOf(corruptionLevel(seed));
+      // 가려진 동안엔 정상으로 둔다 — 다시 보일 때 옛 경고가 잠깐 비치지 않게
+      const next = hidden ? 0 : tierOf(corruptionLevel(seed));
       if (next === tierRef.current) return;
       const rising = next > tierRef.current;
       tierRef.current = next;
       setTier(next);
       if (rising) kickRef.current();
     };
+    if (hidden) tick();
     const id = setInterval(tick, 2000);
     return () => clearInterval(id);
-  }, [seed]);
+  }, [seed, hidden]);
 
   // 단계가 바뀌면 세기와 테두리 깜빡임 속도를 맞춘다
   useEffect(() => {
@@ -193,7 +200,9 @@ function GlitchView({ children, style, seed = 0 }: GlitchViewProps) {
 
   const bodyStyle = useAnimatedStyle(() => {
     const k = frame.value;
-    if (k === 0) return { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }] };
+    if (k === 0 || quiet.value) {
+      return { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }] };
+    }
     const p = power.value;
     const e = Math.sin(Math.PI * t.value); // 버스트 중앙에서 가장 강함
     const slip = rand(k, 3) > 0.82 - p * 0.06 ? (rand(k, 4) - 0.5) * 10 * p : 0; // 가끔 수직 동기가 풀림
@@ -270,63 +279,69 @@ function GlitchView({ children, style, seed = 0 }: GlitchViewProps) {
   return (
     <Animated.View style={[styles.root, style, bodyStyle]} onLayout={onLayout}>
       {/* 상대 펫의 장난이 걸리면 내용물이 뒤집히거나 낙서가 덮인다 */}
-      <PrankSection seed={seed}>{children}</PrankSection>
+      <PrankSection seed={hidden ? -1 : seed}>{children}</PrankSection>
       <View
         ref={measureRef}
         collapsable={false}
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       >
-        <Animated.Image
-          source={NOISE}
-          resizeMode="repeat"
-          fadeDuration={0}
-          style={[styles.noise, noiseStyle]}
-        />
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: color }, tintStyle]} />
-        <Animated.View style={[styles.roll, rollStyle]} />
-        <Animated.View style={[styles.tear, styles.tearA, tearAStyle]} />
-        <Animated.View
-          style={[styles.tear, styles.tearB, { backgroundColor: color }, tearBStyle]}
-        />
+        {!hidden && (
+          <>
+            <Animated.Image
+              source={NOISE}
+              resizeMode="repeat"
+              fadeDuration={0}
+              style={[styles.noise, noiseStyle]}
+            />
+            <Animated.View
+              style={[StyleSheet.absoluteFill, { backgroundColor: color }, tintStyle]}
+            />
+            <Animated.View style={[styles.roll, rollStyle]} />
+            <Animated.View style={[styles.tear, styles.tearA, tearAStyle]} />
+            <Animated.View
+              style={[styles.tear, styles.tearB, { backgroundColor: color }, tearBStyle]}
+            />
 
-        {tier === 3 && !repairing && (
-          <Animated.View style={[styles.lostWrap, lostStyle]}>
-            <Text style={styles.lost}>NO SIGNAL</Text>
-          </Animated.View>
-        )}
+            {tier === 3 && !repairing && (
+              <Animated.View style={[styles.lostWrap, lostStyle]}>
+                <Text style={styles.lost}>NO SIGNAL</Text>
+              </Animated.View>
+            )}
 
-        {alert && (
-          <Animated.View
-            entering={FadeIn.duration(200)}
-            exiting={FadeOut.duration(400)}
-            style={[styles.frame, { borderColor: color }, pulseStyle]}
-          />
-        )}
-        {alert && (
-          <Animated.View
-            entering={FadeIn.duration(200)}
-            exiting={FadeOut.duration(300)}
-            style={[styles.badge, { borderColor: color }, pulseStyle]}
-          >
-            <Text style={[styles.badgeText, { color }]}>
-              {repairing ? '⌁ PATCHING' : BADGE[tier]}
-            </Text>
-          </Animated.View>
-        )}
-        {repairing && (
-          <View style={styles.progTrack}>
-            <Animated.View style={[styles.progFill, progStyle]} />
-          </View>
-        )}
-        {showOk && !alert && (
-          <Animated.View
-            entering={FadeIn.duration(150)}
-            exiting={FadeOut.duration(600)}
-            style={[styles.badge, styles.badgeOk]}
-          >
-            <Text style={[styles.badgeText, { color: COLORS.greenBright }]}>SIGNAL OK ✓</Text>
-          </Animated.View>
+            {alert && (
+              <Animated.View
+                entering={FadeIn.duration(200)}
+                exiting={FadeOut.duration(400)}
+                style={[styles.frame, { borderColor: color }, pulseStyle]}
+              />
+            )}
+            {alert && (
+              <Animated.View
+                entering={FadeIn.duration(200)}
+                exiting={FadeOut.duration(300)}
+                style={[styles.badge, { borderColor: color }, pulseStyle]}
+              >
+                <Text style={[styles.badgeText, { color }]}>
+                  {repairing ? '⌁ PATCHING' : BADGE[tier]}
+                </Text>
+              </Animated.View>
+            )}
+            {repairing && (
+              <View style={styles.progTrack}>
+                <Animated.View style={[styles.progFill, progStyle]} />
+              </View>
+            )}
+            {showOk && !alert && (
+              <Animated.View
+                entering={FadeIn.duration(150)}
+                exiting={FadeOut.duration(600)}
+                style={[styles.badge, styles.badgeOk]}
+              >
+                <Text style={[styles.badgeText, { color: COLORS.greenBright }]}>SIGNAL OK ✓</Text>
+              </Animated.View>
+            )}
+          </>
         )}
       </View>
     </Animated.View>

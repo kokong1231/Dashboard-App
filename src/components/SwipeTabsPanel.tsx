@@ -30,27 +30,44 @@ export interface SwipeTab {
 interface Props {
   tabs: SwipeTab[];
   initialIndex?: number;
+  /** 숫자가 바뀔 때(와 처음 마운트할 때) 그 탭으로 이동. 고정하지 않아 이후 스와이프는 자유. */
+  index?: number;
+  /** 현재 탭이 바뀔 때마다 한 번. 처음 마운트할 때는 부르지 않는다. */
+  onIndexChange?: (index: number) => void;
+  hideTabBar?: boolean;
 }
 
 const SWIPE_THRESHOLD = 30;
 
-export default function SwipeTabsPanel({ tabs, initialIndex = 0 }: Props) {
+export default function SwipeTabsPanel({
+  tabs,
+  initialIndex = 0,
+  index: requestedIndex,
+  onIndexChange,
+  hideTabBar,
+}: Props) {
   const scrollRef = useRef<ScrollView>(null);
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
-  const [index, setIndex] = useState(initialIndex);
+  const clamp = useCallback(
+    (i: number) => Math.max(0, Math.min(tabs.length - 1, i)),
+    [tabs.length],
+  );
+  const [index, setIndex] = useState(() =>
+    typeof requestedIndex === 'number' ? clamp(requestedIndex) : initialIndex,
+  );
   const [mounted, setMounted] = useState<Set<number>>(
-    () => new Set(tabs.map((t, i) => (!t.lazy || i === initialIndex ? i : -1)).filter(i => i >= 0)),
+    () => new Set(tabs.map((t, i) => (!t.lazy || i === index ? i : -1)).filter(i => i >= 0)),
   );
 
   const goTo = useCallback(
     (next: number, animated = true) => {
-      const clamped = Math.max(0, Math.min(tabs.length - 1, next));
+      const clamped = clamp(next);
       setIndex(clamped);
       setMounted(prev => (prev.has(clamped) ? prev : new Set(prev).add(clamped)));
       if (width > 0) scrollRef.current?.scrollTo({ x: clamped * width, animated });
     },
-    [tabs.length, width],
+    [clamp, width],
   );
 
   // 레이아웃 폭이 바뀌면 현재 페이지 위치 재정렬
@@ -62,8 +79,9 @@ export default function SwipeTabsPanel({ tabs, initialIndex = 0 }: Props) {
   const onLayout = (e: LayoutChangeEvent) => {
     const w = Math.round(e.nativeEvent.layout.width);
     const h = Math.round(e.nativeEvent.layout.height);
-    if (w !== width) setWidth(w);
-    if (h !== height) setHeight(h);
+    // 상위가 display:none 이면 0 이 온다 — 그대로 두지 않으면 페이지(WebView)가 내려간다
+    if (w > 0 && w !== width) setWidth(w);
+    if (h > 0 && h !== height) setHeight(h);
   };
 
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -88,36 +106,50 @@ export default function SwipeTabsPanel({ tabs, initialIndex = 0 }: Props) {
     }),
   ).current;
 
+  // index 가 바뀔 때만 이동 (같은 값으로 다시 그려도 사용자가 넘긴 탭을 되돌리지 않음)
+  useEffect(() => {
+    if (typeof requestedIndex === 'number') goToRef.current(requestedIndex);
+  }, [requestedIndex]);
+
+  const reportedIndex = useRef(index);
+  useEffect(() => {
+    if (reportedIndex.current === index) return;
+    reportedIndex.current = index;
+    onIndexChange?.(index);
+  }, [index, onIndexChange]);
+
   const pagerSwipeEnabled = !tabs[index]?.capturesHorizontalGestures;
 
   return (
     <View style={styles.root}>
-      <View style={styles.tabBar} {...tabBarPan.panHandlers}>
-        {tabs.map((t, i) => {
-          const active = i === index;
-          return (
-            <TouchableOpacity
-              key={t.key}
-              style={[styles.tab, active && styles.tabActive]}
-              onPress={() => goTo(i)}
-            >
-              <DecodeText
-                style={[styles.tabText, active && styles.tabTextActive]}
-                numberOfLines={1}
-                duration={400}
+      {!hideTabBar && (
+        <View style={styles.tabBar} {...tabBarPan.panHandlers}>
+          {tabs.map((t, i) => {
+            const active = i === index;
+            return (
+              <TouchableOpacity
+                key={t.key}
+                style={[styles.tab, active && styles.tabActive]}
+                onPress={() => goTo(i)}
               >
-                {active ? `▸ ${t.label}` : t.label}
-              </DecodeText>
-              {t.Badge ? <t.Badge /> : null}
-            </TouchableOpacity>
-          );
-        })}
-        <View style={styles.dots}>
-          {tabs.map((t, i) => (
-            <View key={t.key} style={[styles.dot, i === index && styles.dotActive]} />
-          ))}
+                <DecodeText
+                  style={[styles.tabText, active && styles.tabTextActive]}
+                  numberOfLines={1}
+                  duration={400}
+                >
+                  {active ? `▸ ${t.label}` : t.label}
+                </DecodeText>
+                {t.Badge ? <t.Badge /> : null}
+              </TouchableOpacity>
+            );
+          })}
+          <View style={styles.dots}>
+            {tabs.map((t, i) => (
+              <View key={t.key} style={[styles.dot, i === index && styles.dotActive]} />
+            ))}
+          </View>
         </View>
-      </View>
+      )}
 
       <View style={styles.pagerWrap} onLayout={onLayout}>
         {width > 0 && (

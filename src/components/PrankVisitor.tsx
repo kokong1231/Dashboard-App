@@ -3,6 +3,7 @@ import { Dimensions, StyleSheet, View } from 'react-native';
 import { Guest, PacketStream, SPRITE_H, SPRITE_W } from './CrossLinkGuest';
 import { usePrankStore } from '@/store/usePrankStore';
 import { sectionRects } from '@/utils/sectionRects';
+import { useVillageStore } from '@/village/useVillageStore';
 import type { CrossPhase } from '@/store/useCrossLinkStore';
 
 const SCREEN_W = Dimensions.get('window').width;
@@ -16,6 +17,8 @@ function PrankVisitor({ hidden = false }: { hidden?: boolean }) {
   const plan = usePrankStore(s => s.inc.plan);
   const key = usePrankStore(s => s.inc.key);
   const line = usePrankStore(s => s.inc.line);
+  // 가려진 칸이 바뀌면 다시 그리고, 마을 위를 가로지르는 패킷은 생략한다
+  const villageShown = useVillageStore(s => s.visible);
   const rootRef = useRef<View>(null);
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
 
@@ -45,8 +48,12 @@ function PrankVisitor({ hidden = false }: { hidden?: boolean }) {
     const edge = { x: SCREEN_W + 20, y: center.y - 30 };
     body = (
       <>
-        {visiting === 'arrive' && <PacketStream key={`pin-${key}`} from={edge} to={center} />}
-        {visiting === 'leave' && <PacketStream key={`pout-${key}`} from={center} to={edge} />}
+        {!villageShown && visiting === 'arrive' && (
+          <PacketStream key={`pin-${key}`} from={edge} to={center} />
+        )}
+        {!villageShown && visiting === 'leave' && (
+          <PacketStream key={`pout-${key}`} from={center} to={edge} />
+        )}
         <Guest phase={visiting} spot={spot} line={visiting === 'talk' ? line : null} />
       </>
     );
