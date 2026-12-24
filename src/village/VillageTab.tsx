@@ -4,6 +4,7 @@ import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import GlowBox from '@/components/GlowBox';
 import { COLORS, FONTS, SPACING } from '@/theme';
 import { useCrossLinkStore } from '@/store/useCrossLinkStore';
+import { useMediaStore } from '@/store/useMediaStore';
 import { useWeatherStore } from '@/store/useWeatherStore';
 import { WeatherData } from '@/types';
 import { useVillageStore } from './useVillageStore';
@@ -13,6 +14,10 @@ import { VILLAGE_THEME, VILLAGE_URL, VILLAGE_WHO } from './config';
 const SOURCE = {
   uri: `${VILLAGE_URL}?who=${VILLAGE_WHO}&theme=${VILLAGE_THEME}&mode=manage&layout=compact`,
 };
+
+// 렌더러가 이 시간 안에 이만큼 넘게 죽으면 더는 새로 만들지 않고 안내를 띄운다
+const CRASH_WINDOW_MS = 60_000;
+const CRASH_LIMIT = 3;
 
 type OutMessage =
   | {
@@ -57,10 +62,16 @@ function parseMessage(raw: string): { type?: unknown; value?: unknown } | null {
 function VillageTab() {
   const webRef = useRef<WebView>(null);
   const [error, setError] = useState<string | null>(null);
+  // 값이 바뀌면 WebView 를 새로 만든다
+  const [generation, setGeneration] = useState(0);
+  /** 렌더러가 반복해서 죽어 WebView 를 내려 둔 상태 */
+  const [dead, setDead] = useState(false);
+  const crashes = useRef<number[]>([]);
   const full = useVillageStore(s => s.full);
   const setFull = useVillageStore(s => s.setFull);
   const tabVisible = useVillageStore(s => s.visible);
   const takeover = useCrossLinkStore(s => s.phase !== 'idle');
+  const mediaExpanded = useMediaStore(s => s.expanded);
   const data = useWeatherStore(s => s.data);
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
 
@@ -86,7 +97,7 @@ function VillageTab() {
     if (msg) send(msg);
   }, [data, send]);
 
-  const visible = tabVisible && appActive && !takeover;
+  const visible = tabVisible && appActive && !takeover && !mediaExpanded;
   useEffect(() => send({ type: 'visible', value: visible }), [visible, send]);
 
   useEffect(() => send({ type: 'layout', value: full ? 'full' : 'compact' }), [full, send]);
@@ -117,6 +128,34 @@ function VillageTab() {
     }
   };
 
+  // 새 WebView 의 페이지가 ready 를 알릴 때까지는 모아 두기만 한다.
+  // onLoadStart 는 # 이동·pushState 에도 불려서(그때는 ready 가 다시 오지 않는다) 쓰지 않는다
+  const remount = () => {
+    ready.current = false;
+    setGeneration(g => g + 1);
+  };
+
+  const retry = () => {
+    crashes.current = [];
+    setDead(false);
+    setError(null);
+    remount();
+  };
+
+  // 태블릿을 오래 켜 두면 안드로이드가 렌더러를 종료할 수 있다 — 그대로 두면 빈 화면
+  const onRenderProcessGone = () => {
+    const now = Date.now();
+    crashes.current = [...crashes.current.filter(t => now - t < CRASH_WINDOW_MS), now];
+    setFull(false);
+    if (crashes.current.length > CRASH_LIMIT) {
+      ready.current = false;
+      setDead(true);
+      setError('WEBVIEW 프로세스가 반복해서 종료됨');
+    } else {
+      remount();
+    }
+  };
+
   // 페이지의 닫기 버튼이 없는 화면이므로 전체 화면도 함께 푼다
   const fail = (reason: string) => {
     setError(reason);
@@ -125,46 +164,41 @@ function VillageTab() {
 
   return (
     <GlowBox style={styles.box} noPadding>
-      <WebView
-        ref={webRef}
-        source={SOURCE}
-        style={styles.webview}
-        // 목록에 안 맞는 주소는 라이브러리가 외부 앱으로 열어 버리므로, 전부 받아 아래에서 막는다
-        originWhitelist={['*']}
-        onShouldStartLoadWithRequest={({ url }) =>
-          url.startsWith(VILLAGE_URL) || url === 'about:blank'
-        }
-        javaScriptEnabled
-        domStorageEnabled
-        setSupportMultipleWindows={false}
-        allowFileAccess={false}
-        allowFileAccessFromFileURLs={false}
-        allowUniversalAccessFromFileURLs={false}
-        textZoom={100}
-        nestedScrollEnabled
-        overScrollMode="never"
-        androidLayerType="hardware"
-        onLoadStart={() => {
-          ready.current = false;
-        }}
-        onMessage={onMessage}
-        onError={e => fail(e.nativeEvent.description)}
-        onHttpError={e => {
-          const { statusCode, description } = e.nativeEvent;
-          if (statusCode >= 400) fail(`HTTP ${statusCode} ${description}`.trim());
-        }}
-      />
+      {!dead && (
+        <WebView
+          key={generation}
+          ref={webRef}
+          source={SOURCE}
+          style={styles.webview}
+          // 목록에 안 맞는 주소는 라이브러리가 외부 앱으로 열어 버리므로, 전부 받아 아래에서 막는다
+          originWhitelist={['*']}
+          onShouldStartLoadWithRequest={({ url }) =>
+            url.startsWith(VILLAGE_URL) || url === 'about:blank'
+          }
+          javaScriptEnabled
+          domStorageEnabled
+          setSupportMultipleWindows={false}
+          allowFileAccess={false}
+          allowFileAccessFromFileURLs={false}
+          allowUniversalAccessFromFileURLs={false}
+          textZoom={100}
+          nestedScrollEnabled
+          overScrollMode="never"
+          androidLayerType="hardware"
+          onMessage={onMessage}
+          onRenderProcessGone={onRenderProcessGone}
+          onError={e => fail(e.nativeEvent.description)}
+          onHttpError={e => {
+            const { statusCode, description } = e.nativeEvent;
+            if (statusCode >= 400) fail(`HTTP ${statusCode} ${description}`.trim());
+          }}
+        />
+      )}
       {error !== null && (
         <View style={styles.errorOverlay}>
           <Text style={styles.errorTitle}>VILLAGE :: 연결 실패</Text>
           <Text style={styles.errorBody}>{error}</Text>
-          <TouchableOpacity
-            onPress={() => {
-              setError(null);
-              webRef.current?.reload();
-            }}
-            hitSlop={8}
-          >
+          <TouchableOpacity onPress={retry} hitSlop={8}>
             <Text style={styles.retry}>[ RETRY ]</Text>
           </TouchableOpacity>
         </View>

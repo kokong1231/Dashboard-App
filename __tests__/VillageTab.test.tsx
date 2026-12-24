@@ -10,6 +10,7 @@ import VillageTab from '../src/village/VillageTab';
 import { useVillageStore } from '../src/village/useVillageStore';
 import { useWeatherStore } from '../src/store/useWeatherStore';
 import { useCrossLinkStore } from '../src/store/useCrossLinkStore';
+import { useMediaStore } from '../src/store/useMediaStore';
 import type { WeatherData } from '../src/types';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -17,16 +18,21 @@ jest.mock('react-native-webview', () => {
   const R = require('react');
   const { View } = require('react-native');
   const injectJavaScript = jest.fn();
-  const reload = jest.fn();
+  const mounted = jest.fn();
   const Mock = R.forwardRef((props: object, ref: unknown) => {
-    R.useImperativeHandle(ref, () => ({ injectJavaScript, reload }));
+    R.useImperativeHandle(ref, () => ({ injectJavaScript }));
+    R.useEffect(() => void mounted(), []);
     return <View {...props} />;
   });
-  return { __esModule: true, WebView: Mock, default: Mock, handle: { injectJavaScript, reload } };
+  return { __esModule: true, WebView: Mock, default: Mock, handle: { injectJavaScript, mounted } };
 });
 jest.mock('react-native-geolocation-service', () => ({}));
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(),
+  setItem: jest.fn(),
+}));
 
-const { injectJavaScript, reload } = require('react-native-webview').handle;
+const { injectJavaScript, mounted } = require('react-native-webview').handle;
 
 const weather = (temp: number): WeatherData =>
   ({
@@ -53,8 +59,9 @@ beforeEach(() => {
   useVillageStore.setState({ full: false, visible: true });
   useWeatherStore.setState({ data: null });
   useCrossLinkStore.setState({ phase: 'idle' });
+  useMediaStore.setState({ expanded: false });
   injectJavaScript.mockClear();
-  reload.mockClear();
+  mounted.mockClear();
 });
 
 afterEach(() => {
@@ -154,14 +161,12 @@ test('날씨가 없으면 weather 는 보내지 않고, 일출·일몰이 없어
   ]);
 });
 
-test('새로 불러온 뒤 두 번째 ready 에 마지막 값을 다시 보냄', () => {
+test('두 번째 ready 에 마지막 값을 다시 보냄', () => {
   render();
   ready();
   post({ type: 'fullscreen', value: true });
-  act(() => web().onLoadStart());
-  injectJavaScript.mockClear();
   act(() => useWeatherStore.setState({ data: weather(7) }));
-  expect(injectJavaScript).not.toHaveBeenCalled();
+  injectJavaScript.mockClear();
   ready();
   expect(sentOf('weather')).toHaveLength(1);
   expect(sentOf('weather')[0].temp).toBe(7);
@@ -169,7 +174,65 @@ test('새로 불러온 뒤 두 번째 ready 에 마지막 값을 다시 보냄',
   expect(sentOf('layout')).toEqual([{ type: 'layout', value: 'full' }]);
 });
 
-test('탭이 안 보이거나, 백그라운드이거나, 교차 매칭 중이면 visible:false', () => {
+test('주소의 # 만 바뀌어 onLoadStart 가 와도 계속 보냄', () => {
+  render();
+  ready();
+  act(() => web().onLoadStart?.({ nativeEvent: { url: `${web().source.uri}#x` } }));
+  act(() => useWeatherStore.setState({ data: weather(9) }));
+  expect(sentOf('weather').map((m: { temp: number }) => m.temp)).toEqual([9]);
+});
+
+const crash = () => act(() => web().onRenderProcessGone({ nativeEvent: { didCrash: false } }));
+const retry = () => act(() => r.root.findByType(TouchableOpacity).props.onPress());
+
+test('렌더러가 종료되면 WebView 를 새로 만들고, 새 페이지의 ready 를 기다림', () => {
+  render();
+  ready();
+  act(() => useVillageStore.getState().setFull(true));
+  expect(mounted).toHaveBeenCalledTimes(1);
+  crash();
+  expect(mounted).toHaveBeenCalledTimes(2);
+  expect(useVillageStore.getState().full).toBe(false);
+  expect(texts()).not.toContain('VILLAGE :: 연결 실패');
+  injectJavaScript.mockClear();
+  act(() => useWeatherStore.setState({ data: weather(4) }));
+  expect(injectJavaScript).not.toHaveBeenCalled();
+  ready();
+  expect(sentOf('weather').map((m: { temp: number }) => m.temp)).toEqual([4]);
+  expect(sentOf('layout')).toEqual([{ type: 'layout', value: 'compact' }]);
+});
+
+test('1분 안에 3번 넘게 종료되면 다시 만들지 않고 안내, RETRY 로 새로 만듦', () => {
+  const now = 1_000_000;
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
+  render();
+  for (let i = 0; i < 3; i++) crash();
+  expect(mounted).toHaveBeenCalledTimes(4);
+  crash();
+  expect(mounted).toHaveBeenCalledTimes(4);
+  expect(r.root.findAllByType(WebView)).toHaveLength(0);
+  expect(texts()).toContain('VILLAGE :: 연결 실패');
+  retry();
+  expect(mounted).toHaveBeenCalledTimes(5);
+  expect(texts()).not.toContain('VILLAGE :: 연결 실패');
+  // RETRY 뒤에는 다시 처음부터 센다
+  crash();
+  expect(mounted).toHaveBeenCalledTimes(6);
+});
+
+test('1분이 지난 종료는 세지 않음', () => {
+  let now = 1_000_000;
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
+  render();
+  for (let i = 0; i < 6; i++) {
+    crash();
+    now += 30_000;
+  }
+  expect(mounted).toHaveBeenCalledTimes(7);
+  expect(texts()).not.toContain('VILLAGE :: 연결 실패');
+});
+
+test('탭이 안 보이거나, 백그라운드이거나, 교차 매칭·미디어 확장 중이면 visible:false', () => {
   render();
   ready();
   const last = () => sentOf('visible').pop().value;
@@ -183,6 +246,10 @@ test('탭이 안 보이거나, 백그라운드이거나, 교차 매칭 중이면
   act(() => useCrossLinkStore.setState({ phase: 'talk' }));
   expect(last()).toBe(false);
   act(() => useCrossLinkStore.setState({ phase: 'idle' }));
+  expect(last()).toBe(true);
+  act(() => useMediaStore.setState({ expanded: true }));
+  expect(last()).toBe(false);
+  act(() => useMediaStore.setState({ expanded: false }));
   expect(last()).toBe(true);
 });
 
@@ -225,7 +292,7 @@ test('불러오기 실패 → 안내와 RETRY, 전체 화면 해제', () => {
   expect(texts()).toContain('net::ERR_FAILED');
   expect(useVillageStore.getState().full).toBe(false);
   act(() => r.root.findByType(TouchableOpacity).props.onPress());
-  expect(reload).toHaveBeenCalledTimes(1);
+  expect(mounted).toHaveBeenCalledTimes(2);
   expect(texts()).not.toContain('VILLAGE :: 연결 실패');
 
   act(() => web().onHttpError({ nativeEvent: { statusCode: 200, description: '' } }));
