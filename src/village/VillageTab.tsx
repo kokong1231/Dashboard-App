@@ -60,7 +60,7 @@ function weatherMessage(data: WeatherData | null): OutMessage | null {
   };
 }
 
-function parseMessage(raw: string): { type?: unknown; value?: unknown } | null {
+function parseMessage(raw: string): { type?: unknown; value?: unknown; active?: unknown } | null {
   try {
     const msg = JSON.parse(raw);
     return msg && typeof msg === 'object' ? msg : null;
@@ -183,6 +183,9 @@ function VillageTab() {
     if (msg?.type === 'fullscreen' && typeof msg.value === 'boolean') {
       // 탭을 벗어나는 순간의 터치가 늦게 오면 탭 바 없는 전체 화면이 남는다
       if (!msg.value || useVillageStore.getState().visible) setFull(msg.value);
+    } else if (msg?.type === 'decree' && typeof msg.active === 'boolean') {
+      // 계시를 받들어 일하는 중인지 — 탭 라벨 옆 표시에 쓴다
+      useVillageStore.getState().setWorking(msg.active);
     } else if (msg?.type === 'ready') {
       ready.current = true;
       setError(e => (e === READY_TIMEOUT_REASON ? null : e));

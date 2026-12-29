@@ -57,7 +57,9 @@ React Native 0.84 + TypeScript app targeting Android and iOS.
 | Direction | Bridge messages |
 |-----------|-----------------|
 | App → page (`window.villageBridge.receive`) | `weather` {temp, code, sunrise, sunset, city, lat, lon}, `visible` {value}, `layout` {value: `compact` \| `full`} |
-| Page → app (`postMessage`) | `ready`, `fullscreen` {value} |
+| Page → app (`postMessage`) | `ready`, `fullscreen` {value}, `decree` {active} |
+
+The village is run by decrees (계시): prompts typed in the page, paid in PP per character, interpreted by the server and carried out over time; the page keeps the full decree history in its `계시` tab. `decree` {active} tells the app whether one is being read or worked on — `useVillageStore.working`, shown as ⚒ beside the tab label.
 
 The last value of each app → page message is re-sent on every `ready`. The page is recreated only when the tab becomes visible again (older than 6 h, no `ready` for 20 s, or an error showing); a renderer crash or RETRY recreates it at once.
 

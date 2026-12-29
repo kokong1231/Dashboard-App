@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { StyleSheet, Text } from 'react-native';
 import LiveLinkWidget from './LiveLinkWidget';
 import SwipeTabsPanel, { SwipeTab } from './SwipeTabsPanel';
 import VillageTab from '@/village/VillageTab';
 import { useVillageStore } from '@/village/useVillageStore';
 import { useCrossLinkStore } from '@/store/useCrossLinkStore';
+import { COLORS, FONTS } from '@/theme';
 
 // ── CANVAS::DRAW — 사용 빈도가 낮아 임시 비활성화 ─────────────────────────────
 // 다시 켜려면 아래 주석을 풀고 LIVE::LINK 탭에서 LiveLinkWidget 대신 그리면 된다.
@@ -34,6 +36,16 @@ import { useCrossLinkStore } from '@/store/useCrossLinkStore';
 //
 // const styles = StyleSheet.create({ box: { flex: 1 } });
 
+// 탭 라벨 옆 표시 — 라이브 링크를 보고 있어도 마을이 계시를 받들어 일하는 중인지 알 수 있다
+function VillageTabBadge() {
+  const working = useVillageStore(st => st.working);
+  return working ? <Text style={badgeStyles.text}>⚒</Text> : null;
+}
+
+const badgeStyles = StyleSheet.create({
+  text: { fontFamily: FONTS.mono, fontSize: 9, color: COLORS.amber },
+});
+
 const VILLAGE_INDEX = 1;
 const TABS: SwipeTab[] = [
   { key: 'link', label: 'LIVE::LINK', render: () => <LiveLinkWidget /> },
@@ -41,6 +53,7 @@ const TABS: SwipeTab[] = [
     key: 'village',
     label: 'VILLAGE',
     render: () => <VillageTab />,
+    Badge: VillageTabBadge,
     lazy: true,
     // 지도 끌기는 페이지가 쓴다 — 탭 전환은 탭 바로
     capturesHorizontalGestures: true,
