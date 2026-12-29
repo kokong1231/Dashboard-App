@@ -455,3 +455,15 @@ test('안 보이는 동안에는 20초 안내를 띄우지 않고, 늦은 ready 
   ready();
   expect(texts()).toContain('net::ERR_FAILED');
 });
+
+test('decree 메시지로 일하는 중 표시가 켜지고 꺼짐', () => {
+  render();
+  ready();
+  expect(useVillageStore.getState().working).toBe(false);
+  post({ type: 'decree', active: true });
+  expect(useVillageStore.getState().working).toBe(true);
+  post({ type: 'decree', active: 'yes' });
+  expect(useVillageStore.getState().working).toBe(true);
+  post({ type: 'decree', active: false });
+  expect(useVillageStore.getState().working).toBe(false);
+});

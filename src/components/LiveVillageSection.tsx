@@ -1,11 +1,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { StyleProp, ViewStyle } from 'react-native';
+import { StyleProp, StyleSheet, Text, ViewStyle } from 'react-native';
 import LiveLinkWidget from './LiveLinkWidget';
 import SectionFx from './SectionFx';
 import SwipeTabs, { SwipeTab } from './SwipeTabs';
 import VillageTab from '@/village/VillageTab';
 import { useVillageStore } from '@/village/useVillageStore';
 import { LIVE_LINK_SECTION, useCrossLinkStore } from '@/store/useCrossLinkStore';
+import { COLORS } from '@/theme';
+
+// 탭 라벨 옆 표시 — 라이브 링크를 보고 있어도 마을이 계시를 받들어 일하는 중인지 알 수 있다
+function VillageTabBadge() {
+  const working = useVillageStore(st => st.working);
+  return working ? <Text style={badgeStyles.text}>⚒</Text> : null;
+}
+
+const badgeStyles = StyleSheet.create({
+  text: { fontSize: 10, color: COLORS.warning },
+});
 
 const VILLAGE_INDEX = 1;
 const TABS: SwipeTab[] = [
@@ -14,6 +25,7 @@ const TABS: SwipeTab[] = [
     key: 'village',
     label: '마을',
     render: () => <VillageTab />,
+    Badge: VillageTabBadge,
     lazy: true,
     // 지도 끌기는 페이지가 쓴다 — 탭 전환은 탭 바로
     capturesHorizontalGestures: true,
